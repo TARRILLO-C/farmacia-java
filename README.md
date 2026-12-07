@@ -192,7 +192,7 @@ Levanta MySQL 8.4, el backend (`:8080`) y el frontend (`:3000`) con health check
 
 #### Pruebas
 ```bash
-cd backend && ./mvnw verify   # 87 pruebas (unitarias, integración y seguridad) + reporte JaCoCo en target/site/jacoco
+cd backend && ./mvnw verify   # 98 pruebas (unitarias, integración y seguridad) + reporte JaCoCo en target/site/jacoco
 ```
 
 ---
@@ -216,6 +216,7 @@ El backend expone una API REST organizada por entidades de dominio, retornando r
 | `GET` | `/api/categorias` | Obtiene las familias y categorías farmacéuticas | Ninguno |
 | `POST`| `/api/categorias` | Registra una nueva categoría de fármacos | `CategoriaRequestDTO` |
 | `PATCH`| `/api/v1/ventas/{id}/anular` | Anula una venta del día y devuelve el stock (solo ADMIN) | `AnulacionVentaRequestDTO` (`motivo`) |
+| `GET`/`POST`/`PUT`/`DELETE` | `/api/v1/metodos-pago` | Métodos de pago: listar (`?soloActivos=true`), crear, editar y desactivar (escritura solo ADMIN) | `MetodoPagoRequestDTO` (`nombre`, `descripcion`, `activo`) |
 | `GET` | `/api/v1/mantenimiento/estado` | Cron jobs de mantenimiento y su última ejecución (solo ADMIN) | Ninguno |
 | `POST`| `/api/v1/mantenimiento/jobs/{job}` | Ejecuta manualmente un job de mantenimiento (solo ADMIN) | Nombre del job en ruta |
 | `GET` | `/actuator/health` | Estado de salud (BD, disco, inventario) | Público; detalle solo ADMIN |

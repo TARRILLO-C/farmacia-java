@@ -33,6 +33,7 @@ public class VentaRequestDTO {
     @Builder.Default
     private Boolean requiereReceta = false;
 
+    @Positive(message = "El ID del método de pago debe ser positivo")
     private Long metodoPagoId;
 
     @Size(max = 50, message = "El método de pago no puede exceder 50 caracteres")

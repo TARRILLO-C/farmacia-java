@@ -11,6 +11,7 @@ public class MetodoPagoResponseDTO {
 
     private Long id;
     private String nombre;
+    private String descripcion;
     private Boolean activo;
 
     public static MetodoPagoResponseDTO fromEntity(MetodoPago m) {
@@ -18,6 +19,7 @@ public class MetodoPagoResponseDTO {
         return MetodoPagoResponseDTO.builder()
                 .id(m.getId())
                 .nombre(m.getNombre())
+                .descripcion(m.getDescripcion())
                 .activo(m.getActivo())
                 .build();
     }

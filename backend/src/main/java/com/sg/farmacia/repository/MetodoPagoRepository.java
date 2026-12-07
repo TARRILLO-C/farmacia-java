@@ -12,7 +12,15 @@ public interface MetodoPagoRepository extends JpaRepository<MetodoPago, Long> {
 
     Optional<MetodoPago> findByNombre(String nombre);
 
+    Optional<MetodoPago> findByNombreIgnoreCase(String nombre);
+
     List<MetodoPago> findByActivoTrue();
 
+    long countByActivoTrue();
+
     boolean existsByNombre(String nombre);
+
+    boolean existsByNombreIgnoreCase(String nombre);
+
+    boolean existsByNombreIgnoreCaseAndIdNot(String nombre, Long id);
 }

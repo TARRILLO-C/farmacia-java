@@ -4,7 +4,7 @@ Entregables técnicos del proyecto final del curso **Herramientas de Desarrollo*
 
 | Etapa de la consigna | Avance | Documento | Evidencia en el código |
 |---|:---:|---|---|
-| Pruebas de software (Taller de Testing) | 60 % | [02-informe-pruebas-software.md](02-informe-pruebas-software.md) | `backend/src/test/**` (87 pruebas, JaCoCo) |
+| Pruebas de software (Taller de Testing) | 60 % | [02-informe-pruebas-software.md](02-informe-pruebas-software.md) | `backend/src/test/**` (98 pruebas, JaCoCo) |
 | Pruebas de seguridad (Taller de Seguridad) | 70 % | [03-informe-pruebas-seguridad.md](03-informe-pruebas-seguridad.md) | `SecurityConfig`, `LoginAttemptService`, `SeguridadApiIntegrationTest`, perfil Maven `security` |
 | Despliegue (Maven + servidores) | 80 % | [04-plan-despliegue.md](04-plan-despliegue.md) | `pom.xml`, `application-{dev,prod}.properties`, `Dockerfile`s, `docker-compose.yml`, `scripts/deploy.sh` |
 | Monitoreo (logs, rendimiento, salud) | 90 % | [05-plan-monitoreo.md](05-plan-monitoreo.md) | Actuator, `logback-spring.xml`, `RequestTracingFilter`, `InventarioHealthIndicator`, `scripts/healthcheck.*` |

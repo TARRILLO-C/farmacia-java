@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Plus,
   Wallet,
+  CreditCard,
 } from 'lucide-react';
 
 import {
@@ -51,6 +52,7 @@ const gestionItems: SidebarItemDef[] = [
   { title: 'Inventario', href: '/dashboard/inventario', icon: Boxes },
   { title: 'Clientes', href: '/dashboard/clientes', icon: Users },
   { title: 'Proveedores', href: '/dashboard/proveedores', icon: Briefcase },
+  { title: 'Métodos de Pago', href: '/dashboard/metodos-pago', icon: CreditCard },
   { title: 'Usuarios', href: '/dashboard/usuarios', icon: UserCheck },
   { title: 'Permisos', href: '/dashboard/permisos', icon: ShieldCheck },
   { title: 'Configuración', href: '/dashboard/configuracion', icon: Settings },

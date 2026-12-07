@@ -52,6 +52,10 @@ const MODULE_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Clientes',
     subtitle: 'Padrón de beneficiarios y clientes regulares',
   },
+  '/dashboard/metodos-pago': {
+    title: 'Métodos de Pago',
+    subtitle: 'Formas de pago disponibles en el Punto de Venta',
+  },
   '/dashboard/proveedores': {
     title: 'Proveedores',
     subtitle: 'Directorio de laboratorios y distribuidores farmacéuticos',

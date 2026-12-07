@@ -20,6 +20,9 @@ public class MetodoPago {
     @Column(nullable = false, unique = true, length = 50)
     private String nombre;
 
+    @Column(length = 150)
+    private String descripcion;
+
     @Builder.Default
     @Column(nullable = false)
     private Boolean activo = true;

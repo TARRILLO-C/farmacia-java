@@ -53,7 +53,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    P["git push / PR"] --> B["Job backend<br/>mvnw clean verify<br/>87 pruebas + JaCoCo"]
+    P["git push / PR"] --> B["Job backend<br/>mvnw clean verify<br/>98 pruebas + JaCoCo"]
     P --> F["Job frontend<br/>npm ci, tsc, build"]
     B --> D["Job docker<br/>build de imágenes"]
     F --> D

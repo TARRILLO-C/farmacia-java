@@ -9,7 +9,7 @@
 | **Caja negra** | Particiones de equivalencia y valores límite sobre las reglas de entrada (`ValidacionDtoTest`: precio 0 / 99 999.99 / 100 000, DNI de 7-8-9 dígitos, fecha de hoy vs. futura). |
 | **Caja blanca** | Se recorren las ramas del código: venta ya anulada, fuera de turno, sin motivo, lote vencido, lote de otro producto; cobertura de líneas y ramas medida con JaCoCo. |
 | **Pruebas parametrizadas** | `@ParameterizedTest` con varios valores inválidos para un mismo caso (códigos de producto, contraseñas débiles, DNI). |
-| **Regresión** | Las 87 pruebas se ejecutan en cada `push` y Pull Request (GitHub Actions); un PR que rompa una regla no se integra. |
+| **Regresión** | Las 98 pruebas se ejecutan en cada `push` y Pull Request (GitHub Actions); un PR que rompa una regla no se integra. |
 | **Patrón AAA** | Cada prueba sigue *Arrange – Act – Assert* y tiene un `@DisplayName` legible en español. |
 | **Dobles de prueba** | *Mocks* de repositorios, `SimpleMeterRegistry` para métricas y un reloj controlable (`Clock`) para simular el paso del tiempo en el bloqueo del login sin esperar 15 minutos. |
 
@@ -33,6 +33,7 @@ Las pruebas ya **no requieren MySQL**: el perfil `test` (`src/test/resources/app
 | `ValidacionDtoTest` | Unitaria – caja negra | 21 | ✅ |
 | `SeguridadApiIntegrationTest` | Integración + seguridad | 16 | ✅ |
 | `VentaServiceTest` | Unitaria | 9 | ✅ |
+| `MetodoPagoServiceTest` | Unitaria | 8 | ✅ |
 | `VentaAnulacionYLotesTest` | Unitaria – caja blanca | 8 | ✅ |
 | `ProductoServiceTest` | Unitaria | 7 | ✅ |
 | `ConsultaDocumentoServiceTest` | Unitaria | 7 | ✅ |
@@ -41,8 +42,9 @@ Las pruebas ya **no requieren MySQL**: el perfil `test` (`src/test/resources/app
 | `ReciboServiceTest` | Unitaria | 4 | ✅ |
 | `JwtTokenProviderTest` | Unitaria | 2 | ✅ |
 | `DocumentoIdentidadTest` | Unitaria | 2 | ✅ |
+| `MetodoPagoApiIntegrationTest` | Integración (API + roles) | 3 | ✅ |
 | `FarmaciaApplicationTests` | Integración (arranque) | 1 | ✅ |
-| **Total** | | **87** | **87 OK, 0 fallos** |
+| **Total** | | **98** | **98 OK, 0 fallos** |
 
 Antes de esta entrega había 31 pruebas y la de arranque (`contextLoads`) fallaba sin un MySQL local.
 
@@ -91,3 +93,4 @@ Las clases sin cubrir son sobre todo CRUD simples de catálogos y el `DataInitia
 | 5 | La anulación estaba modelada (BPMN 05) pero el endpoint no existía (404) | Implementado con sus reglas y pruebas |
 | 6 | Los puntos de Cliente Amigo podían quedar negativos al revertir | Saldo mínimo 0 |
 | 7 | Varios formularios ocultaban los errores del backend («fallback local») | Ahora se muestran por campo |
+| 8 | Una venta con un método de pago desconocido **creaba un método nuevo** al vuelo, y se podía vender con un método desactivado; el POS tenía las opciones fijas en el código (y «Transferencia» se guardaba como Efectivo) | El método debe existir y estar activo; el POS carga los métodos del backend y envía su ID. Nueva pantalla **Métodos de pago** (ADMIN), sin duplicados y sin desactivar el último activo |

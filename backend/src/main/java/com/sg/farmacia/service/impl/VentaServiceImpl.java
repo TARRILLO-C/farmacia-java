@@ -524,16 +524,7 @@ public class VentaServiceImpl implements VentaService {
     }
 
     private MetodoPago resolverMetodoPago(Long id, String nombre) {
-        if (id != null) {
-            return metodoPagoRepository.findById(id)
-                    .orElseThrow(() -> new ResourceNotFoundException("Método de pago no encontrado con ID: " + id));
-        }
-        if (nombre != null && !nombre.isBlank()) {
-            return metodoPagoRepository.findByNombre(nombre.trim())
-                    .orElseGet(() -> metodoPagoRepository.save(MetodoPago.builder().nombre(nombre.trim()).activo(true).build()));
-        }
-        return metodoPagoRepository.findByNombre("Efectivo")
-                .orElseGet(() -> metodoPagoRepository.save(MetodoPago.builder().nombre("Efectivo").activo(true).build()));
+        return MetodoPagoServiceImpl.resolver(metodoPagoRepository, id, nombre);
     }
 
     private VentaResponseDTO mapearAVentaResponse(Venta venta, boolean esAmigo) {

@@ -69,10 +69,11 @@ public class DataInitializer implements CommandLineRunner {
         crearMetodoPagoSiNoExiste("Tarjeta de Crédito/Débito");
         crearMetodoPagoSiNoExiste("Yape");
         crearMetodoPagoSiNoExiste("Plin");
+        crearMetodoPagoSiNoExiste("Transferencia bancaria");
     }
 
     private void crearMetodoPagoSiNoExiste(String nombre) {
-        if (!metodoPagoRepository.existsByNombre(nombre)) {
+        if (!metodoPagoRepository.existsByNombreIgnoreCase(nombre)) {
             metodoPagoRepository.save(MetodoPago.builder().nombre(nombre).activo(true).build());
         }
     }

@@ -417,6 +417,12 @@ export interface MetodoPagoItem {
   activo?: boolean;
 }
 
+export interface CreateMetodoPagoDTO {
+  nombre: string;
+  descripcion?: string;
+  activo?: boolean;
+}
+
 export type TipoComprobante = 'BOLETA' | 'FACTURA' | 'TICKET';
 export type MetodoPago = 'EFECTIVO' | 'TARJETA_DEBITO' | 'TARJETA_CREDITO' | 'TRANSFERENCIA' | 'YAPE' | 'PLIN' | string;
 

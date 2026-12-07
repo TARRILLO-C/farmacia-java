@@ -18,11 +18,12 @@ import {
   ChevronDown,
   Wallet,
 } from 'lucide-react';
-import { Producto, CreateVentaDTO, CreateDetalleVentaDTO } from '@/types';
+import { Producto, CreateVentaDTO, CreateDetalleVentaDTO, MetodoPagoItem } from '@/types';
 import { getProductos } from '@/services/productoService';
 import { postVenta } from '@/services/ventaService';
 import { consultarDni, consultarRuc } from '@/services/consultaService';
 import { getCajaActiva, registrarMovimientoCaja } from '@/services/cajaService';
+import { getMetodosPago, METODOS_PAGO_RESPALDO, codigoCajaDeMetodo } from '@/services/metodoPagoService';
 import {
   dni as validarDni,
   ruc as validarRuc,
@@ -84,7 +85,9 @@ export default function NuevaVentaPage() {
   // Parámetros de Comprobante (Fila 2)
   const [tipoComprobante, setTipoComprobante] = useState<'Ticket' | 'Boleta' | 'Factura'>('Ticket');
   const [numDocumento, setNumDocumento] = useState('Autogenerado');
-  const [formaPago, setFormaPago] = useState('Contado');
+  // Métodos de pago activos registrados en el backend (gestionados en /dashboard/metodos-pago)
+  const [metodosPago, setMetodosPago] = useState<MetodoPagoItem[]>(METODOS_PAGO_RESPALDO);
+  const [formaPago, setFormaPago] = useState('Efectivo');
   const [esCredito, setEsCredito] = useState(false);
 
   // Parámetros de Crédito / Cronograma de Pagos
@@ -137,6 +140,23 @@ export default function NuevaVentaPage() {
       }
     };
     loadProducts();
+  }, []);
+
+  // Cargar métodos de pago activos
+  useEffect(() => {
+    getMetodosPago(true)
+      .then((lista) => {
+        if (lista.length === 0) return;
+        setMetodosPago(lista);
+        setFormaPago((actual) =>
+          lista.some((m) => m.nombre === actual)
+            ? actual
+            : (lista.find((m) => m.nombre.toLowerCase() === 'efectivo') ?? lista[0]).nombre
+        );
+      })
+      .catch(() => {
+        // Sin conexión: se usan los métodos de respaldo y la venta los envía por nombre
+      });
   }, []);
 
   // Buscar DNI o RUC con API RENIEC / SUNAT
@@ -254,7 +274,7 @@ export default function NuevaVentaPage() {
     setDocIdentidad('');
     setNombreCliente('');
     setTipoComprobante('Ticket');
-    setFormaPago('Contado');
+    setFormaPago((metodosPago.find((m) => m.nombre.toLowerCase() === 'efectivo') ?? metodosPago[0])?.nombre ?? 'Efectivo');
     setEsCredito(false);
     showToast('error', 'Venta cancelada. Formulario reiniciado.');
   };
@@ -375,18 +395,14 @@ export default function NuevaVentaPage() {
           ? 'FACTURA'
           : 'TICKET';
 
-      const backendMetodo = formaPago.toUpperCase().includes('YAPE')
-        ? 'YAPE'
-        : formaPago.toUpperCase().includes('PLIN')
-        ? 'PLIN'
-        : formaPago.toUpperCase().includes('TARJETA')
-        ? 'TARJETA'
-        : 'EFECTIVO';
+      const metodoSeleccionado = metodosPago.find((m) => m.nombre === formaPago);
+      const codigoCaja = codigoCajaDeMetodo(formaPago);
 
       const ventaDTO: CreateVentaDTO = {
         numeroDocumento: docIdentidad.trim() || undefined,
         tipoComprobante: backendComprobante,
-        metodoPago: backendMetodo,
+        metodoPagoId: metodoSeleccionado && metodoSeleccionado.id > 0 ? metodoSeleccionado.id : undefined,
+        metodoPago: formaPago,
         detalles,
         items: detalles,
         usuarioId: 1,
@@ -408,7 +424,7 @@ export default function NuevaVentaPage() {
             tipo: 'VENTA',
             concepto: `Venta POS - ${backendComprobante} (${nombreCliente.trim() || 'Público General'})`,
             monto: totalVenta,
-            metodoPago: backendMetodo,
+            metodoPago: codigoCaja,
           });
         }
       } catch {
@@ -633,11 +649,11 @@ export default function NuevaVentaPage() {
                 onChange={(e) => setFormaPago(e.target.value)}
                 className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-white hover:bg-slate-50/50 focus:bg-white rounded-xl border-2 border-[#c026d3]/60 focus:border-[#c026d3] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none cursor-pointer"
               >
-                <option value="Contado">Contado</option>
-                <option value="Yape">Yape</option>
-                <option value="Plin">Plin</option>
-                <option value="Tarjeta">Tarjeta de Crédito/Débito</option>
-                <option value="Transferencia">Transferencia Bancaria</option>
+                {metodosPago.map((m) => (
+                  <option key={`${m.id}-${m.nombre}`} value={m.nombre}>
+                    {m.nombre}
+                  </option>
+                ))}
               </select>
             </div>
 
