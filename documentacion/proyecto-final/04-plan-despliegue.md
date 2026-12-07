@@ -40,15 +40,17 @@ Requisitos del servidor: 2 vCPU, 2 GB RAM, 10 GB de disco, Docker 24+ con Compos
 
 ```bash
 git clone https://github.com/TARRILLO-C/farmacia-java.git && cd farmacia-java
-cp .env.example .env        # completar contraseñas, JWT_SECRET (openssl rand -base64 48) y APIPERU_TOKEN
-./scripts/deploy.sh         # respaldo previo, mvnw verify, build de imágenes, up -d y health check
+docker compose up -d --build   # entorno de desarrollo/demostración: no requiere .env
+docker compose ps              # los tres servicios deben quedar "healthy"
 ```
 
-O manualmente: `docker compose up -d --build` y `docker compose ps`.
+Sin `.env`, Compose usa valores de desarrollo (contraseñas de MySQL y `JWT_SECRET` de ejemplo). **En producción** se copia `.env.example` a `.env`, se definen contraseñas propias y un `JWT_SECRET` aleatorio (`openssl rand -base64 48`) y se usa `./scripts/deploy.sh` (respaldo previo, `mvnw verify`, build, `up -d` y health check).
+
+**Base de datos incluida.** El servicio `mysql` monta [`farmacia_bd.sql`](../../farmacia_bd.sql) en `/docker-entrypoint-initdb.d/`: en el primer arranque (volumen vacío) crea `farmacia_db` con el esquema exacto que usan las entidades JPA y los datos de ejemplo (usuarios, catálogos, productos con lotes, clientes, proveedores, una compra y una venta). En los arranques siguientes los datos persisten en el volumen `mysql_data`; `docker compose down -v` borra el volumen y la base vuelve a cargarse desde el script. El mismo archivo sirve para XAMPP: `mysql -u root -p < farmacia_bd.sql`.
 
 | Servicio | Imagen | Puerto | Health check |
 |---|---|---|---|
-| `mysql` | `mysql:8.4` | 3307→3306 | `mysqladmin ping` |
+| `mysql` | `mysql:8.4` + `farmacia_bd.sql` | 3307→3306 | `mysqladmin ping` |
 | `backend` | `sgf-backend` (multi-etapa: `maven:3.9-eclipse-temurin-21` → `eclipse-temurin:21-jre`, usuario no root) | 8080 | `/actuator/health/liveness` |
 | `frontend` | `sgf-frontend` (Next.js *standalone* sobre `node:22-alpine`) | 3000 | `GET /` |
 
@@ -79,6 +81,7 @@ Despliegue completo con `docker compose up -d --build` en Docker 29.10 (Windows 
 | Encabezados `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `X-Request-Id` | ✅ |
 | Frontend `:3000` y proxy `/api/v1` → backend | ✅ 200 (*) |
 | `scripts/backup-db.sh` contra el contenedor | ✅ `.sql.gz` + SHA-256 |
+| Arranque sin `.env` y con la base cargada desde `farmacia_bd.sql` (20 tablas, datos de ejemplo); venta nueva registrada y datos conservados tras `down`/`up` | ✅ |
 | `scripts/healthcheck.sh` | ✅ backend y frontend OK |
 
 (*) Hallazgo de la prueba: el proxy del frontend devolvía 500 porque Next.js fija los *rewrites* al compilar y la URL del backend se pasaba solo en tiempo de ejecución. Se corrigió pasando `BACKEND_INTERNAL_URL` como *build arg* (`frontend/Dockerfile`, `docker-compose.yml`).

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Capas de seguridad de una petición</title>
+<link rel="stylesheet" href="estilo.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script src="tema.js"></script>
+</head>
+<body>
+<div class="mermaid">
+sequenceDiagram
+  autonumber
+  participant C as Cliente (navegador)
+  participant T as RequestTracingFilter
+  participant J as Filtro JWT
+  participant S as SecurityConfig (RBAC)
+  participant K as Controlador (@Valid)
+  participant V as Servicio
+  participant E as GlobalExceptionHandler
+  C->>T: PATCH /api/v1/ventas/5/anular + Bearer JWT
+  T->>J: asigna X-Request-Id
+  J->>J: valida firma y expiración
+  alt token ausente o manipulado
+    J-->>C: 401 JSON
+  end
+  J->>S: usuario autenticado + rol
+  alt rol distinto de ADMIN
+    S-->>C: 403 JSON
+  end
+  S->>K: acceso permitido
+  K->>K: Bean Validation (motivo 5-200 caracteres)
+  alt datos inválidos
+    K->>E: MethodArgumentNotValidException
+    E-->>C: 400 con errores por campo
+  end
+  K->>V: anularVenta(id, motivo)
+  V->>V: reglas de negocio (estado, fecha, caja)
+  V-->>C: 200 venta ANULADA + stock devuelto
+  Note over C,E: Errores no previstos → 500 genérico con el código de petición (sin trazas)
+</div>
+<script>window.addEventListener('load', window.iniciarMermaid);</script>
+</body>
+</html>

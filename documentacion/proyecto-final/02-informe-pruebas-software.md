@@ -52,8 +52,9 @@ Antes de esta entrega había 31 pruebas y la de arranque (`contextLoads`) fallab
 
 | Alcance | Líneas |
 |---|:---:|
-| Proyecto completo | 47.9 % (1 480 / 3 088) — ramas 29.9 % |
-| `VentaServiceImpl` (venta, FEFO, anulación) | 81 % |
+| Proyecto completo | 49.8 % (1 551 / 3 112) — ramas 31.3 % |
+| `VentaServiceImpl` (venta, FEFO, anulación) | 82 % |
+| `MetodoPagoServiceImpl` (métodos de pago) | 85 % |
 | `LoginAttemptService`, `ReciboServiceImpl`, `DocumentoIdentidad`, `AuthController`, `SecurityConfig` | 100 % |
 | `MantenimientoScheduler` | 97 % |
 | `RequestTracingFilter` | 90 % |

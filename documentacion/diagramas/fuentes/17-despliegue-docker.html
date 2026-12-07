@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Despliegue con Docker Compose</title>
+<link rel="stylesheet" href="estilo.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script src="tema.js"></script>
+</head>
+<body>
+<div class="mermaid">
+flowchart LR
+  U([Navegador del usuario]):::inicio
+  subgraph H["Docker Compose · proyecto sgf"]
+    direction LR
+    FE["sgf-frontend<br/>Next.js standalone · Node 22<br/>puerto 3000"]:::sistema
+    BE["sgf-backend<br/>Spring Boot · JRE 21 · perfil prod<br/>puerto 8080 · usuario no root"]:::sistema
+    DB[("sgf-mysql<br/>MySQL 8.4 · farmacia_db<br/>puerto 3307 → 3306")]:::sistema
+    SQL["farmacia_bd.sql<br/>esquema + datos de ejemplo<br/>(primer arranque)"]:::proceso
+    V1[("volumen mysql_data")]:::proceso
+    V2[("volumen backend_logs")]:::proceso
+  end
+  API["apiperu.dev<br/>RENIEC / SUNAT"]:::propuesta
+  U -- "HTTP :3000" --> FE
+  U -- "API REST + JWT :8080" --> BE
+  FE -- "proxy /api/v1 → backend:8080" --> BE
+  BE -- "JDBC · red interna" --> DB
+  SQL -. "docker-entrypoint-initdb.d" .-> DB
+  DB --- V1
+  BE --- V2
+  BE -- "HTTPS" --> API
+  HC{{"HEALTHCHECK<br/>mysqladmin ping · /actuator/health/liveness · GET /"}}:::decision
+  HC -.-> DB
+  HC -.-> BE
+  HC -.-> FE
+  %%CLASES%%
+</div>
+<script>window.addEventListener('load', window.iniciarMermaid);</script>
+</body>
+</html>

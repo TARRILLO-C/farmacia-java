@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Plan de mantenimiento automatizado</title>
+<link rel="stylesheet" href="estilo.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script src="tema.js"></script>
+</head>
+<body>
+<div class="mermaid">
+flowchart LR
+  subgraph APP["Aplicación · @Scheduled"]
+    direction TB
+    J1["01:00 diario<br/>retirar-lotes-vencidos<br/>desactiva lotes vencidos (FEFO)"]:::sistema
+    J2["07:00 diario<br/>alertas-inventario<br/>stock bajo y por vencer"]:::sistema
+    J3["Cada hora<br/>verificar-cajas-abiertas<br/>caja abierta más de 16 h"]:::sistema
+  end
+  subgraph SO["Sistema operativo · cron"]
+    direction TB
+    K1["02:00 diario<br/>backup-db<br/>mysqldump + gzip + SHA-256<br/>retención 14 días"]:::proceso
+    K2["Cada 5 minutos<br/>healthcheck<br/>alerta por webhook"]:::proceso
+    K3["Domingo 03:30<br/>limpieza de imágenes y logs"]:::proceso
+  end
+  subgraph CI["GitHub Actions"]
+    direction TB
+    C1["Lunes 06:00<br/>OWASP Dependency-Check<br/>npm audit"]:::proceso
+  end
+  A([Administrador]):::inicio -- "GET /mantenimiento/estado<br/>POST /mantenimiento/jobs/{job}" --> APP
+  K1 --> RS["restore-db (con confirmación<br/>y respaldo previo)"]:::decision
+  APP --> LOG[("Log + métricas<br/>de cada ejecución")]:::fin
+  %%CLASES%%
+</div>
+<script>window.addEventListener('load', window.iniciarMermaid);</script>
+</body>
+</html>

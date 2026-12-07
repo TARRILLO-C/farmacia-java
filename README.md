@@ -185,10 +185,9 @@ cd farmacia-java
 
 #### Alternativa: todo el sistema con Docker Compose
 ```bash
-cp .env.example .env      # completar MYSQL_ROOT_PASSWORD, DB_PASSWORD y JWT_SECRET
 docker compose up -d --build
 ```
-Levanta MySQL 8.4, el backend (`:8080`) y el frontend (`:3000`) con health checks. Ver el [plan de despliegue](documentacion/proyecto-final/04-plan-despliegue.md).
+No necesita configuración previa: levanta MySQL 8.4 con la base `farmacia_db` ya cargada desde [farmacia_bd.sql](farmacia_bd.sql) (esquema + datos de ejemplo), el backend (`:8080`) y el frontend (`:3000`) con health checks. Usuario: `admin` / `admin123`. Para producción, copiar `.env.example` a `.env` y cambiar contraseñas y `JWT_SECRET`. Ver el [plan de despliegue](documentacion/proyecto-final/04-plan-despliegue.md).
 
 #### Pruebas
 ```bash

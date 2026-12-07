@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Arquitectura de monitoreo</title>
+<link rel="stylesheet" href="estilo.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script src="tema.js"></script>
+</head>
+<body>
+<div class="mermaid">
+flowchart LR
+  P([Petición HTTP]):::inicio --> T["RequestTracingFilter<br/>X-Request-Id · MDC · duración"]:::sistema
+  T --> APP["API Spring Boot"]:::sistema
+  subgraph L["1 · Logs"]
+    L1["Consola → docker logs"]:::proceso
+    L2["logs/farmacia.log<br/>rotación diaria · 30 días"]:::proceso
+    L3["logs/farmacia-error.log<br/>90 días"]:::proceso
+  end
+  subgraph R["2 · Rendimiento"]
+    R1["/actuator/metrics<br/>http.server.requests p95/p99 · JVM · Hikari"]:::proceso
+    R2["Métricas de negocio<br/>ventas · anulaciones · logins fallidos · stock"]:::proceso
+    R3["/actuator/prometheus"]:::proceso
+  end
+  subgraph S["3 · Salud"]
+    S1["/actuator/health<br/>db · diskSpace · inventario"]:::proceso
+    S2["liveness / readiness"]:::proceso
+  end
+  APP --> L1 & L2 & L3
+  APP --> R1 & R2
+  R1 & R2 --> R3
+  APP --> S1 & S2
+  R3 -.-> G["Prometheus + Grafana<br/>(propuesta)"]:::propuesta
+  S2 --> DK{{"Docker HEALTHCHECK<br/>reinicia si falla"}}:::decision
+  S1 --> HS["scripts/healthcheck.sh · .ps1<br/>cada 5 minutos"]:::sistema
+  HS --> AL([Alerta por webhook<br/>Slack / Teams / Discord]):::fin
+  %%CLASES%%
+</div>
+<script>window.addEventListener('load', window.iniciarMermaid);</script>
+</body>
+</html>
