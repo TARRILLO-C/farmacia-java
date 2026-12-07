@@ -12,6 +12,7 @@ import com.sg.farmacia.service.ConsultaDocumentoService;
 import com.sg.farmacia.service.FidelizacionCrmService;
 import com.sg.farmacia.service.VentaService;
 import com.sg.farmacia.util.DocumentoIdentidad;
+import io.micrometer.core.instrument.Metrics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
@@ -26,6 +27,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -38,6 +40,8 @@ public class VentaServiceImpl implements VentaService {
     private static final String COMPROBANTE_FACTURA = "FACTURA";
     private static final String COMPROBANTE_TICKET = "TICKET";
     private static final Set<String> TIPOS_COMPROBANTE = Set.of(COMPROBANTE_BOLETA, COMPROBANTE_FACTURA, COMPROBANTE_TICKET);
+    private static final String ESTADO_COMPLETADA = "COMPLETADA";
+    private static final String ESTADO_ANULADA = "ANULADA";
 
     private final VentaRepository ventaRepository;
     private final ProductoRepository productoRepository;
@@ -97,13 +101,28 @@ public class VentaServiceImpl implements VentaService {
             int cantidadRestante = item.getCantidad();
             List<LoteInventario> lotesDisponibles;
 
+            LocalDate hoy = LocalDate.now();
             if (item.getLoteId() != null) {
                 LoteInventario loteEspecifico = loteRepository.findById(item.getLoteId())
                         .orElseThrow(() -> new ResourceNotFoundException("Lote no encontrado con ID: " + item.getLoteId()));
+                if (loteEspecifico.getProducto() == null || !producto.getId().equals(loteEspecifico.getProducto().getId())) {
+                    throw new BadRequestException("El lote " + loteEspecifico.getCodigoLote()
+                            + " no pertenece al producto '" + producto.getNombre() + "'.");
+                }
+                if (!Boolean.TRUE.equals(loteEspecifico.getActivo())) {
+                    throw new BadRequestException("El lote " + loteEspecifico.getCodigoLote() + " no está activo para la venta.");
+                }
+                if (estaVencido(loteEspecifico, hoy)) {
+                    throw new BadRequestException("El lote " + loteEspecifico.getCodigoLote() + " está vencido ("
+                            + loteEspecifico.getFechaVencimiento() + ") y no puede venderse.");
+                }
                 lotesDisponibles = List.of(loteEspecifico);
             } else {
-                // Estrategia FEFO: Primer lote que vence, primero en salir
-                lotesDisponibles = loteRepository.findByProductoIdAndActivoTrueOrderByFechaVencimientoAsc(producto.getId());
+                // Estrategia FEFO: Primer lote que vence, primero en salir (nunca lotes vencidos)
+                lotesDisponibles = loteRepository.findByProductoIdAndActivoTrueOrderByFechaVencimientoAsc(producto.getId())
+                        .stream()
+                        .filter(l -> !estaVencido(l, hoy))
+                        .collect(Collectors.toList());
             }
 
             int stockTotalDisponible = lotesDisponibles.stream()
@@ -270,6 +289,10 @@ public class VentaServiceImpl implements VentaService {
         log.info("Venta procesada con éxito: Venta {}, Recibo {}, Total S/ {}",
                 numeroVenta, numeroRecibo, total);
 
+        // Métricas de negocio (expuestas en /actuator/prometheus y /actuator/metrics)
+        Metrics.counter("farmacia.ventas.procesadas", "comprobante", tipoComprobante).increment();
+        Metrics.summary("farmacia.ventas.monto", "comprobante", tipoComprobante).record(total);
+
         return mapearAVentaResponse(ventaGuardada, esAmigo);
     }
 
@@ -310,9 +333,107 @@ public class VentaServiceImpl implements VentaService {
         return mapearAVentaResponse(venta, esAmigo);
     }
 
+    /**
+     * Proceso 05 (BPMN): anulación de una venta del turno con reincorporación del stock a sus lotes.
+     * Reglas: la venta debe estar COMPLETADA y pertenecer al turno actual (caja abierta) o al día de hoy.
+     */
+    @Override
+    @Transactional
+    public VentaResponseDTO anularVenta(Long id, String motivo) {
+        if (motivo == null || motivo.trim().length() < 5) {
+            throw new BadRequestException("Debe indicar el motivo de la anulación (mínimo 5 caracteres).");
+        }
+        Venta venta = ventaRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Venta no encontrada con ID: " + id));
+
+        if (ESTADO_ANULADA.equalsIgnoreCase(venta.getEstado())) {
+            throw new BadRequestException("La venta " + venta.getNumeroVenta() + " ya se encuentra anulada.");
+        }
+        if (!ESTADO_COMPLETADA.equalsIgnoreCase(venta.getEstado())) {
+            throw new BadRequestException("Solo se pueden anular ventas en estado COMPLETADA (estado actual: " + venta.getEstado() + ").");
+        }
+
+        Optional<Caja> cajaAbierta = cajaRepository != null
+                ? cajaRepository.findFirstByEstadoOrderByFechaAperturaDesc("ABIERTA")
+                : Optional.empty();
+        boolean esDeHoy = venta.getFecha() != null && venta.getFecha().toLocalDate().equals(LocalDate.now());
+        boolean esDelTurno = cajaAbierta.isPresent() && venta.getFecha() != null
+                && !venta.getFecha().isBefore(cajaAbierta.get().getFechaApertura());
+        if (!esDeHoy && !esDelTurno) {
+            throw new BadRequestException("Solo se pueden anular ventas del turno o del día. La venta "
+                    + venta.getNumeroVenta() + " es del " + venta.getFecha().toLocalDate() + ".");
+        }
+
+        // 1. Reincorporar el stock a cada lote de origen
+        for (DetalleVenta det : venta.getDetalles()) {
+            LoteInventario lote = det.getLote();
+            if (lote != null && det.getCantidad() != null) {
+                int actual = lote.getStockActual() != null ? lote.getStockActual() : 0;
+                lote.setStockActual(actual + det.getCantidad());
+                loteRepository.save(lote);
+            }
+        }
+
+        // 2. Marcar la venta como ANULADA conservando el motivo (trazabilidad)
+        venta.setEstado(ESTADO_ANULADA);
+        String obs = "ANULADA: " + motivo.trim();
+        if (venta.getObservaciones() != null && !venta.getObservaciones().isBlank()) {
+            obs = venta.getObservaciones() + " | " + obs;
+        }
+        venta.setObservaciones(obs.length() > 255 ? obs.substring(0, 255) : obs);
+
+        // 3. Revertir puntos de Cliente Amigo
+        boolean esAmigo = venta.getCliente() != null && venta.getCliente().isEsClienteAmigo();
+        if (esAmigo) {
+            int puntos = (int) (venta.getTotal() / 10.0);
+            if (puntos > 0) {
+                fidelizacionService.acumularPuntos(venta.getCliente().getId(), -puntos);
+            }
+        }
+
+        // 4. Registrar la devolución del importe en la caja abierta
+        cajaAbierta.ifPresent(caja -> {
+            String metodoNom = venta.getMetodoPago() != null && venta.getMetodoPago().getNombre() != null
+                    ? venta.getMetodoPago().getNombre().toUpperCase() : "EFECTIVO";
+            double total = venta.getTotal();
+            if (metodoNom.contains("TARJETA")) {
+                caja.setTotalVentasTarjeta(nvl(caja.getTotalVentasTarjeta()) - total);
+            } else if (metodoNom.contains("YAPE") || metodoNom.contains("PLIN") || metodoNom.contains("DIGITAL")) {
+                caja.setTotalVentasDigital(nvl(caja.getTotalVentasDigital()) - total);
+            } else {
+                caja.setTotalVentasEfectivo(nvl(caja.getTotalVentasEfectivo()) - total);
+                caja.setSaldoEsperadoEfectivo(nvl(caja.getSaldoEsperadoEfectivo()) - total);
+            }
+            movimientoCajaRepository.save(MovimientoCaja.builder()
+                    .caja(caja)
+                    .tipo("ANULACION")
+                    .concepto("Anulación de venta " + venta.getNumeroVenta() + " - " + motivo.trim())
+                    .monto(total)
+                    .metodoPago(metodoNom)
+                    .fecha(LocalDateTime.now())
+                    .usuario(venta.getUsuario())
+                    .referenciaId(venta.getId())
+                    .build());
+            cajaRepository.save(caja);
+        });
+
+        Venta anulada = ventaRepository.save(venta);
+        Metrics.counter("farmacia.ventas.anuladas").increment();
+        log.warn("Venta {} ANULADA. Motivo: {}", venta.getNumeroVenta(), motivo.trim());
+        return mapearAVentaResponse(anulada, esAmigo);
+    }
+
     // =========================================================================
     // Métodos Auxiliares
     // =========================================================================
+
+    private static boolean estaVencido(LoteInventario lote, LocalDate hoy) {
+        return lote.getFechaVencimiento() != null && lote.getFechaVencimiento().isBefore(hoy);
+    }
+
+    private static double nvl(Double valor) {
+        return valor != null ? valor : 0.0;
+    }
 
     private Cliente resolverCliente(VentaRequestDTO dto) {
         if (dto.getClienteId() != null) {

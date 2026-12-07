@@ -17,6 +17,11 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import jakarta.servlet.http.HttpServletResponse;
+
+import java.io.IOException;
+import java.time.LocalDateTime;
 
 @Configuration
 @EnableWebSecurity
@@ -42,6 +47,22 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Encabezados de seguridad (OWASP Secure Headers): anti-clickjacking, anti-MIME sniffing,
+                // política de referer y de permisos del navegador. HSTS se activa solo bajo HTTPS.
+                .headers(headers -> headers
+                        .frameOptions(frame -> frame.deny())
+                        .contentTypeOptions(Customizer.withDefaults())
+                        .referrerPolicy(ref -> ref.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        .permissionsPolicyHeader(pp -> pp.policy("camera=(), microphone=(), geolocation=()"))
+                        .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000)))
+                // Respuestas JSON homogéneas: 401 sin token o token inválido/expirado, 403 sin permisos
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, authEx) ->
+                                escribirError(response, HttpServletResponse.SC_UNAUTHORIZED,
+                                        "No autenticado: inicie sesión o renueve su token"))
+                        .accessDeniedHandler((request, response, deniedEx) ->
+                                escribirError(response, HttpServletResponse.SC_FORBIDDEN,
+                                        "Acceso denegado: No posee los permisos necesarios para este recurso")))
                 .authorizeHttpRequests(auth -> auth
                         // Preflight CORS para navegadores
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
@@ -51,6 +72,14 @@ public class SecurityConfig {
 
                         // 2. Endpoints Públicos de Autenticación
                         .requestMatchers("/api/v1/auth/**").permitAll()
+
+                        // 2.1 Monitoreo: health e info públicos (balanceador/uptime); el resto solo ADMIN
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
+
+                        // 2.2 Mantenimiento manual (jobs) y anulación de ventas: solo ADMIN (Proceso 05)
+                        .requestMatchers("/api/v1/mantenimiento/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/ventas/*/anular").hasRole("ADMIN")
 
                         // 3. Ventas, Recibos, Clientes y Caja (ADMIN, FARMACEUTICO y CAJERO)
                         .requestMatchers("/api/v1/ventas/**").hasAnyRole("ADMIN", "FARMACEUTICO", "CAJERO")
@@ -96,5 +125,12 @@ public class SecurityConfig {
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private static void escribirError(HttpServletResponse response, int status, String mensaje) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"success\":false,\"message\":\"" + mensaje.replace("\"", "'")
+                + "\",\"timestamp\":\"" + LocalDateTime.now() + "\"}");
     }
 }

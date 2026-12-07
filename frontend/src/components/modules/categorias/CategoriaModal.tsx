@@ -9,6 +9,16 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  maxLongitud,
+  tieneErrores,
+  sinError,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
 
 interface CategoriaModalProps {
   isOpen: boolean;
@@ -27,7 +37,7 @@ export const CategoriaModal: React.FC<CategoriaModalProps> = ({
   const [descripcion, setDescripcion] = useState('');
   const [activo, setActivo] = useState(true);
 
-  const [errors, setErrors] = useState<{ nombre?: string; general?: string }>({});
+  const [errors, setErrors] = useState<ErroresFormulario>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -47,18 +57,15 @@ export const CategoriaModal: React.FC<CategoriaModalProps> = ({
   }, [isOpen, categoriaToEdit]);
 
   const validate = (): boolean => {
-    const newErrors: { nombre?: string } = {};
-
-    if (!nombre.trim()) {
-      newErrors.nombre = 'El nombre de la categoría es obligatorio.';
-    } else if (nombre.trim().length < 3) {
-      newErrors.nombre = 'El nombre debe contener al menos 3 caracteres.';
-    } else if (nombre.trim().length > 80) {
-      newErrors.nombre = 'El nombre no puede exceder los 80 caracteres.';
-    }
-
+    const newErrors = validarFormulario(
+      { nombre, descripcion },
+      {
+        nombre: [obligatorio('El nombre de la categoría es obligatorio.'), longitud(3, 80)],
+        descripcion: [maxLongitud(255)],
+      }
+    );
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return !tieneErrores(newErrors);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -89,11 +96,13 @@ export const CategoriaModal: React.FC<CategoriaModalProps> = ({
       onSubmitSuccess();
       onClose();
     } catch (err: unknown) {
-      const errorMsg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message ||
-        'Ocurrió un error al procesar la categoría. Verifica la conexión con el servidor.';
-      setErrors({ general: errorMsg });
+      const { campos, general } = procesarErrorApi(
+        err,
+        'Ocurrió un error al procesar la categoría. Verifica la conexión con el servidor.',
+        {},
+        ['nombre', 'descripcion']
+      );
+      setErrors({ ...campos, general });
     } finally {
       setIsSubmitting(false);
     }
@@ -136,7 +145,7 @@ export const CategoriaModal: React.FC<CategoriaModalProps> = ({
             value={nombre}
             onChange={(e) => {
               setNombre(e.target.value);
-              if (errors.nombre) setErrors((prev) => ({ ...prev, nombre: undefined }));
+              if (errors.nombre) setErrors((prev) => sinError(prev, 'nombre'));
             }}
             placeholder="Ej: Antibióticos, Analgésicos, Suplementos..."
             className={`h-9 text-xs rounded-xl ${errors.nombre ? 'border-rose-400 focus-visible:ring-rose-200' : ''}`}
@@ -159,10 +168,19 @@ export const CategoriaModal: React.FC<CategoriaModalProps> = ({
             id="descripcion"
             rows={3}
             value={descripcion}
-            onChange={(e) => setDescripcion(e.target.value)}
+            onChange={(e) => {
+              setDescripcion(e.target.value);
+              if (errors.descripcion) setErrors((prev) => sinError(prev, 'descripcion'));
+            }}
             placeholder="Describe los medicamentos o productos que comprende esta categoría..."
-            className="text-xs rounded-xl"
+            className={`text-xs rounded-xl ${errors.descripcion ? 'border-rose-400 focus-visible:ring-rose-200' : ''}`}
           />
+          {errors.descripcion && (
+            <p className="text-xs text-rose-600 flex items-center gap-1 mt-1">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{errors.descripcion}</span>
+            </p>
+          )}
         </div>
 
         {/* Campo: Estado Activo */}

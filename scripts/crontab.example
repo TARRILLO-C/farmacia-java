@@ -1,0 +1,22 @@
+# =============================================================================
+# Cron jobs del sistema operativo para el SGF (servidor Linux)
+# Instalar con:  crontab -e   y pegar estas líneas (ajustar la ruta /opt/farmacia-java)
+# Formato: minuto hora día-mes mes día-semana comando
+# =============================================================================
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# Respaldo diario de la base de datos a las 02:00 (con rotación de 14 días)
+0 2 * * *   /opt/farmacia-java/scripts/backup-db.sh >> /opt/farmacia-java/backups/cron.log 2>&1
+
+# Health check cada 5 minutos (alerta por webhook si ALERT_WEBHOOK_URL está definido)
+*/5 * * * * /opt/farmacia-java/scripts/healthcheck.sh >/dev/null 2>&1
+
+# Limpieza semanal (domingo 03:30): imágenes Docker huérfanas y logs de health check > 30 días
+30 3 * * 0  docker image prune -f >/dev/null 2>&1; find /opt/farmacia-java/logs -name '*.log' -mtime +30 -delete
+
+# Copia del respaldo más reciente fuera del servidor (ejemplo con rclone; opcional)
+# 30 2 * * * rclone copy /opt/farmacia-java/backups remoto:sgf-backups --max-age 24h
+
+# Nota: los jobs de negocio (retirar lotes vencidos 01:00, alertas de inventario 07:00 y cajas abiertas
+# cada hora) los ejecuta la propia aplicación con @Scheduled; ver MantenimientoScheduler.java.

@@ -8,6 +8,17 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Usuario, CreateUsuarioDTO, UpdateUsuarioDTO, RolUsuario } from '@/types';
 import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  username as validarUsername,
+  password as validarPassword,
+  tieneErrores,
+  sinError,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
+import {
   Shield,
   User,
   Lock,
@@ -139,6 +150,7 @@ export default function UsuarioModal({
   const [modulosPermitidos, setModulosPermitidos] = useState<string[]>(MODULOS_CAJERO_DEFAULT);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<ErroresFormulario>({});
 
   useEffect(() => {
     if (usuarioToEdit) {
@@ -167,6 +179,7 @@ export default function UsuarioModal({
       setModulosPermitidos(MODULOS_CAJERO_DEFAULT);
       setError(null);
     }
+    setFieldErrors({});
   }, [usuarioToEdit, isOpen]);
 
   // Al cambiar el rol en modo creación, ajustar módulos sugeridos
@@ -207,16 +220,20 @@ export default function UsuarioModal({
     e.preventDefault();
     setError(null);
 
-    if (!nombre.trim()) {
-      setError('El nombre completo es obligatorio.');
-      return;
-    }
-    if (!username.trim()) {
-      setError('El nombre de usuario es obligatorio.');
-      return;
-    }
-    if (!isEditing && (!password || password.length < 4)) {
-      setError('La contraseña debe tener al menos 4 caracteres.');
+    const errores = validarFormulario(
+      { nombre, username, password, rol },
+      {
+        nombre: [obligatorio('El nombre completo es obligatorio.'), longitud(2, 100)],
+        username: [obligatorio('El nombre de usuario es obligatorio.'), validarUsername],
+        password: isEditing
+          ? [validarPassword]
+          : [obligatorio('La contraseña es obligatoria.'), validarPassword],
+        rol: [obligatorio('Debe seleccionar un rol.')],
+      }
+    );
+    setFieldErrors(errores);
+    if (tieneErrores(errores)) {
+      setError('Corrige los campos marcados antes de guardar.');
       return;
     }
     if (modulosPermitidos.length === 0) {
@@ -234,15 +251,15 @@ export default function UsuarioModal({
           activo,
           modulosPermitidos,
         };
-        if (password.trim()) {
-          updateData.password = password.trim();
+        if (password) {
+          updateData.password = password;
         }
         await onSave(updateData);
       } else {
         const createData: CreateUsuarioDTO = {
           nombre: nombre.trim(),
           username: username.trim().toLowerCase(),
-          password: password.trim(),
+          password,
           rol,
           activo,
           modulosPermitidos,
@@ -251,11 +268,14 @@ export default function UsuarioModal({
       }
       onClose();
     } catch (err: any) {
-      const msg =
-        err?.response?.data?.message ||
-        err?.message ||
-        'Ocurrió un error al guardar el usuario.';
-      setError(msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err?.message || 'Ocurrió un error al guardar el usuario.',
+        {},
+        ['nombre', 'username', 'password', 'rol']
+      );
+      setFieldErrors(campos);
+      setError(general);
     } finally {
       setLoading(false);
     }
@@ -315,12 +335,15 @@ export default function UsuarioModal({
               <User className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
               <Input
                 value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
+                onChange={(e) => {
+                  setNombre(e.target.value);
+                  setFieldErrors((prev) => sinError(prev, 'nombre'));
+                }}
                 placeholder="Ej: Lic. Carlos Mendoza"
-                className="pl-9 h-10 text-xs rounded-xl"
-                required
+                className={`pl-9 h-10 text-xs rounded-xl ${fieldErrors.nombre ? 'border-red-500' : ''}`}
               />
             </div>
+            {fieldErrors.nombre && <p className="text-xs text-red-600">{fieldErrors.nombre}</p>}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -331,11 +354,14 @@ export default function UsuarioModal({
               </Label>
               <Input
                 value={username}
-                onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                onChange={(e) => {
+                  setUsername(e.target.value.toLowerCase().replace(/\s+/g, ''));
+                  setFieldErrors((prev) => sinError(prev, 'username'));
+                }}
                 placeholder="Ej: cmendoza"
-                className="h-10 text-xs rounded-xl font-mono"
-                required
+                className={`h-10 text-xs rounded-xl font-mono ${fieldErrors.username ? 'border-red-500' : ''}`}
               />
+              {fieldErrors.username && <p className="text-xs text-red-600">{fieldErrors.username}</p>}
             </div>
 
             {/* Password */}
@@ -350,11 +376,15 @@ export default function UsuarioModal({
                 <Input
                   type="password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={isEditing ? '•••••••• (Sin cambios)' : 'Mínimo 4 caracteres'}
-                  className="pl-9 h-10 text-xs rounded-xl"
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setFieldErrors((prev) => sinError(prev, 'password'));
+                  }}
+                  placeholder={isEditing ? '•••••••• (Sin cambios)' : 'Mín. 8 caracteres, letras y números'}
+                  className={`pl-9 h-10 text-xs rounded-xl ${fieldErrors.password ? 'border-red-500' : ''}`}
                 />
               </div>
+              {fieldErrors.password && <p className="text-xs text-red-600">{fieldErrors.password}</p>}
             </div>
           </div>
         </div>

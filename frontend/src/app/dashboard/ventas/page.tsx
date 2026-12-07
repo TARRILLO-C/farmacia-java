@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
   FileText,
@@ -33,7 +33,9 @@ import {
   Cliente,
   TipoCliente,
 } from '@/types';
-import { getVentas } from '@/services/ventaService';
+import { getVentas, anularVenta } from '@/services/ventaService';
+import { getStoredUser } from '@/services/authService';
+import { longitud, mensajeErrorApi, obligatorio, validarCampo } from '@/lib/validaciones';
 import { ReciboModal } from '@/components/modules/ventas/ReciboModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,6 +64,48 @@ export default function VentasPage() {
   // Modal de Recibo
   const [selectedVentaForReceipt, setSelectedVentaForReceipt] = useState<Venta | null>(null);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
+
+  // Anulación de ventas (RF-10 / Proceso 05): solo ADMIN, ventas del turno/día
+  // Rol leído de la sesión guardada (en el servidor no hay sesión: se asume sin permisos)
+  const rolSesion = useSyncExternalStore(
+    () => () => {},
+    () => String(getStoredUser()?.rol ?? '').toUpperCase(),
+    () => '',
+  );
+  const esAdmin = rolSesion === 'ADMIN';
+  const [ventaAAnular, setVentaAAnular] = useState<Venta | null>(null);
+  const [motivoAnulacion, setMotivoAnulacion] = useState('');
+  const [errorAnulacion, setErrorAnulacion] = useState<string | null>(null);
+  const [anulando, setAnulando] = useState(false);
+
+  const abrirAnulacion = (venta: Venta) => {
+    setVentaAAnular(venta);
+    setMotivoAnulacion('');
+    setErrorAnulacion(null);
+  };
+
+  const confirmarAnulacion = async () => {
+    if (!ventaAAnular) return;
+    const error = validarCampo(motivoAnulacion, [
+      obligatorio('Indique el motivo de la anulación.'),
+      longitud(5, 200),
+    ]);
+    if (error) {
+      setErrorAnulacion(error);
+      return;
+    }
+    setAnulando(true);
+    setErrorAnulacion(null);
+    try {
+      await anularVenta(Number(ventaAAnular.id), motivoAnulacion.trim());
+      setVentaAAnular(null);
+      await fetchVentasData();
+    } catch (err) {
+      setErrorAnulacion(mensajeErrorApi(err, 'No se pudo anular la venta.'));
+    } finally {
+      setAnulando(false);
+    }
+  };
 
   // Cargar ventas reales desde API
   const fetchVentasData = useCallback(async () => {
@@ -538,6 +582,17 @@ export default function VentasPage() {
                         <Eye className="w-3.5 h-3.5 text-[#319795]" />
                         <span>Ver Recibo</span>
                       </Button>
+                      {esAdmin && estadoVal === 'COMPLETADA' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => abrirAnulacion(venta)}
+                          className="ml-2 h-8 gap-1.5 text-xs font-semibold rounded-xl border-red-200 text-red-700 hover:bg-red-50"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>Anular</span>
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
@@ -556,6 +611,47 @@ export default function VentasPage() {
         }}
         venta={selectedVentaForReceipt}
       />
+
+      {/* Confirmación de anulación con motivo obligatorio */}
+      {ventaAAnular && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-[#1a365d]">
+              Anular venta {ventaAAnular.numeroVenta || `#${ventaAAnular.id}`}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              El stock vendido se reincorporará a sus lotes y el importe se descontará de la caja abierta.
+              Solo se pueden anular ventas del turno o del día.
+            </p>
+            <label className="mt-4 block text-sm font-semibold text-slate-700" htmlFor="motivo-anulacion">
+              Motivo de la anulación
+            </label>
+            <textarea
+              id="motivo-anulacion"
+              value={motivoAnulacion}
+              maxLength={200}
+              onChange={(e) => {
+                setMotivoAnulacion(e.target.value);
+                setErrorAnulacion(null);
+              }}
+              rows={3}
+              className={`mt-1 w-full rounded-xl border p-2 text-sm outline-none focus:ring-2 focus:ring-[#319795] ${
+                errorAnulacion ? 'border-red-500' : 'border-slate-200'
+              }`}
+              placeholder="Ej.: Cliente devolvió el producto sellado"
+            />
+            {errorAnulacion && <p className="mt-1 text-xs text-red-600">{errorAnulacion}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setVentaAAnular(null)} disabled={anulando}>
+                Cancelar
+              </Button>
+              <Button onClick={confirmarAnulacion} disabled={anulando} className="bg-red-600 text-white hover:bg-red-700">
+                {anulando ? 'Anulando…' : 'Confirmar anulación'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

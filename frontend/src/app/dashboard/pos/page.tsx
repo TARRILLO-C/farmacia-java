@@ -24,6 +24,21 @@ import { postVenta } from '@/services/ventaService';
 import { consultarDni, consultarRuc } from '@/services/consultaService';
 import { getCajaActiva, registrarMovimientoCaja } from '@/services/cajaService';
 import {
+  dni as validarDni,
+  ruc as validarRuc,
+  enteroEnRango,
+  validarCampo,
+  obligatorio,
+  tieneErrores,
+  sinError,
+  extraerErroresBackend,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
+
+const MAX_CANTIDAD_ITEM = 1000;
+const MAX_OBSERVACIONES = 255;
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -91,6 +106,7 @@ export default function NuevaVentaPage() {
 
   // Estados de proceso
   const [processingSale, setProcessingSale] = useState(false);
+  const [ventaErrors, setVentaErrors] = useState<ErroresFormulario>({});
   const [toast, setToast] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -176,7 +192,7 @@ export default function NuevaVentaPage() {
 
     if (existingIndex > -1) {
       const currentItem = cart[existingIndex];
-      const maxStock = prod.stock ?? 999;
+      const maxStock = Math.min(prod.stock ?? MAX_CANTIDAD_ITEM, MAX_CANTIDAD_ITEM);
       if (currentItem.cantidad < maxStock) {
         setCart((prev) =>
           prev.map((item, idx) =>
@@ -217,7 +233,7 @@ export default function NuevaVentaPage() {
             } else {
               newCant = Math.max(1, item.cantidad + deltaOrVal);
             }
-            const stockMax = item.producto.stock ?? 999;
+            const stockMax = Math.min(item.producto.stock ?? MAX_CANTIDAD_ITEM, MAX_CANTIDAD_ITEM);
             return { ...item, cantidad: Math.min(newCant, stockMax) };
           }
           return item;
@@ -234,6 +250,7 @@ export default function NuevaVentaPage() {
   // Cancelar venta actual
   const handleCancelarVenta = () => {
     setCart([]);
+    setVentaErrors({});
     setDocIdentidad('');
     setNombreCliente('');
     setTipoComprobante('Ticket');
@@ -300,6 +317,48 @@ export default function NuevaVentaPage() {
       return;
     }
 
+    const observacionesVenta = `Cliente: ${nombreCliente.trim() || 'Público General'}${
+      esCredito
+        ? ` | Crédito: ${numCuotas} cuota(s) (${intervaloPago}) - Pago Inicial S/ ${pagoInicial}`
+        : ''
+    }`;
+
+    // Validaciones previas al envío
+    const errores: ErroresFormulario = {};
+    const docLimpio = docIdentidad.trim();
+    if (tipoComprobante === 'Boleta') {
+      const e = validarCampo(docLimpio, [obligatorio('La boleta requiere el DNI del cliente.'), validarDni]);
+      if (e) errores.docIdentidad = e;
+    } else if (tipoComprobante === 'Factura') {
+      const e = validarCampo(docLimpio, [obligatorio('La factura requiere el RUC del cliente.'), validarRuc]);
+      if (e) errores.docIdentidad = e;
+    } else if (docLimpio && !/^\d{8}(\d{3})?$/.test(docLimpio)) {
+      errores.docIdentidad = 'El documento del cliente debe ser un DNI (8 dígitos) o un RUC (11 dígitos).';
+    }
+    if (cart.length > 100) {
+      showToast('error', 'Una venta no puede tener más de 100 ítems.');
+      return;
+    }
+    for (const item of cart) {
+      const stockDisponible = item.producto.stock;
+      let e = validarCampo(item.cantidad, [
+        obligatorio('La cantidad es obligatoria.'),
+        enteroEnRango(1, MAX_CANTIDAD_ITEM),
+      ]);
+      if (!e && stockDisponible !== undefined && stockDisponible !== null && item.cantidad > stockDisponible) {
+        e = `Supera el stock disponible (${stockDisponible} unid.).`;
+      }
+      if (e) errores[`item-${item.id}`] = e;
+    }
+    if (observacionesVenta.length > MAX_OBSERVACIONES) {
+      errores.nombreCliente = `Las observaciones de la venta no pueden exceder ${MAX_OBSERVACIONES} caracteres; acorte el nombre del cliente.`;
+    }
+    setVentaErrors(errores);
+    if (tieneErrores(errores)) {
+      showToast('error', 'Revise los datos marcados en la venta antes de guardar.');
+      return;
+    }
+
     setProcessingSale(true);
     try {
       const detalles: CreateDetalleVentaDTO[] = cart.map((item) => ({
@@ -331,17 +390,14 @@ export default function NuevaVentaPage() {
         detalles,
         items: detalles,
         usuarioId: 1,
-        observaciones: `Cliente: ${nombreCliente.trim() || 'Público General'}${
-          esCredito
-            ? ` | Crédito: ${numCuotas} cuota(s) (${intervaloPago}) - Pago Inicial S/ ${pagoInicial}`
-            : ''
-        }`,
+        observaciones: observacionesVenta,
       };
 
       try {
         await postVenta(ventaDTO);
-      } catch {
-        // Continuar en modo local si el backend no está disponible
+      } catch (err) {
+        // Errores de validación del backend se muestran; si no está disponible, continuar en modo local
+        if (extraerErroresBackend(err)) throw err;
       }
 
       // Vincular venta a la caja activa si se encuentra un turno abierto
@@ -370,8 +426,14 @@ export default function NuevaVentaPage() {
       setNombreCliente('');
       setNumDocumento(`V-${Math.floor(1000 + Math.random() * 9000)}`);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al registrar venta';
-      showToast('error', msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err instanceof Error ? err.message : 'Error al registrar venta',
+        { numeroDocumento: 'docIdentidad', documentoCliente: 'docIdentidad', observaciones: 'nombreCliente' },
+        ['docIdentidad', 'nombreCliente']
+      );
+      setVentaErrors(campos);
+      showToast('error', general);
     } finally {
       setProcessingSale(false);
     }
@@ -435,12 +497,15 @@ export default function NuevaVentaPage() {
               >
                 DNI/RUC del Cliente
               </label>
-              <div className="flex items-center rounded-xl border border-slate-200/90 bg-white overflow-hidden focus-within:border-sky-400 focus-within:ring-4 focus-within:ring-sky-100 transition-all">
+              <div className={`flex items-center rounded-xl border bg-white overflow-hidden focus-within:border-sky-400 focus-within:ring-4 focus-within:ring-sky-100 transition-all ${ventaErrors.docIdentidad ? 'border-red-500' : 'border-slate-200/90'}`}>
                 <input
                   id="docClienteInput"
                   type="text"
                   value={docIdentidad}
-                  onChange={(e) => setDocIdentidad(e.target.value)}
+                  onChange={(e) => {
+                    setDocIdentidad(e.target.value);
+                    setVentaErrors((prev) => sinError(prev, 'docIdentidad'));
+                  }}
                   onKeyDown={(e) => e.key === 'Enter' && handleBuscarCliente()}
                   placeholder="Ingrese DNI/RUC"
                   className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 outline-none placeholder:text-slate-400"
@@ -459,6 +524,7 @@ export default function NuevaVentaPage() {
                   )}
                 </button>
               </div>
+              {ventaErrors.docIdentidad && <p className="text-xs text-red-600">{ventaErrors.docIdentidad}</p>}
             </div>
 
             {/* Nombre Cliente (Deshabilitado / ReadOnly) */}
@@ -476,8 +542,9 @@ export default function NuevaVentaPage() {
                 value={nombreCliente}
                 onChange={(e) => setNombreCliente(e.target.value)}
                 placeholder="Nombre del cliente"
-                className="w-full h-11 px-4 text-xs sm:text-sm text-slate-600 bg-slate-100/90 rounded-xl border border-slate-200/70 outline-none placeholder:text-slate-400"
+                className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-600 bg-slate-100/90 rounded-xl border outline-none placeholder:text-slate-400 ${ventaErrors.nombreCliente ? 'border-red-500' : 'border-slate-200/70'}`}
               />
+              {ventaErrors.nombreCliente && <p className="text-xs text-red-600">{ventaErrors.nombreCliente}</p>}
             </div>
 
             {/* Vendedor (Deshabilitado / ReadOnly) */}
@@ -523,7 +590,10 @@ export default function NuevaVentaPage() {
               <select
                 id="tipoCompSelect"
                 value={tipoComprobante}
-                onChange={(e) => setTipoComprobante(e.target.value as any)}
+                onChange={(e) => {
+                  setTipoComprobante(e.target.value as any);
+                  setVentaErrors((prev) => sinError(prev, 'docIdentidad'));
+                }}
                 className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-white hover:bg-slate-50/50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none cursor-pointer"
               >
                 <option value="Ticket">Ticket</option>
@@ -654,17 +724,21 @@ export default function NuevaVentaPage() {
 
                         {/* Cantidad con Input numérico editable */}
                         <td className="py-4 px-3 text-center">
-                          <div className="inline-flex items-center justify-center">
+                          <div className="inline-flex flex-col items-center justify-center gap-1">
                             <input
                               type="number"
                               min={1}
-                              max={item.producto.stock ?? 999}
+                              max={Math.min(item.producto.stock ?? MAX_CANTIDAD_ITEM, MAX_CANTIDAD_ITEM)}
                               value={item.cantidad}
-                              onChange={(e) =>
-                                handleUpdateCantidad(item.id, e.target.value)
-                              }
-                              className="w-16 h-8 text-center border border-slate-200 rounded-lg text-xs font-bold text-slate-800 bg-white focus:border-[#d946ef] focus:ring-2 focus:ring-fuchsia-100 outline-none"
+                              onChange={(e) => {
+                                handleUpdateCantidad(item.id, e.target.value);
+                                setVentaErrors((prev) => sinError(prev, `item-${item.id}`));
+                              }}
+                              className={`w-16 h-8 text-center border rounded-lg text-xs font-bold text-slate-800 bg-white focus:border-[#d946ef] focus:ring-2 focus:ring-fuchsia-100 outline-none ${ventaErrors[`item-${item.id}`] ? 'border-red-500' : 'border-slate-200'}`}
                             />
+                            {ventaErrors[`item-${item.id}`] && (
+                              <p className="text-xs text-red-600 max-w-[10rem]">{ventaErrors[`item-${item.id}`]}</p>
+                            )}
                           </div>
                         </td>
 

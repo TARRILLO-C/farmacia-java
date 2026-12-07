@@ -1,0 +1,7 @@
+target
+logs
+backups
+.env
+.env.properties
+.idea
+.vscode

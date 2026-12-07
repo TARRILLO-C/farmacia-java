@@ -1,0 +1,6 @@
+# Secretos y artefactos locales
+.env
+*.env.properties
+.env.properties
+backups/
+logs/

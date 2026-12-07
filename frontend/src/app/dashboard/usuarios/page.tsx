@@ -10,6 +10,19 @@ import {
 } from 'lucide-react';
 import { Usuario, CreateUsuarioDTO, UpdateUsuarioDTO } from '@/types';
 import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  email as validarEmail,
+  username as validarUsername,
+  password as validarPassword,
+  tieneErrores,
+  sinError,
+  extraerErroresBackend,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
+import {
   getUsuarios,
   createUsuario,
   updateUsuario,
@@ -59,6 +72,7 @@ export default function UsuariosPage() {
   const [password, setPassword] = useState('');
   const [rol, setRol] = useState<'Admin' | 'Vendedor' | 'Farmacéutico'>('Admin');
   const [saving, setSaving] = useState(false);
+  const [formErrors, setFormErrors] = useState<ErroresFormulario>({});
 
   // Eliminación
   const [usuarioToDelete, setUsuarioToDelete] = useState<Usuario | null>(null);
@@ -113,6 +127,7 @@ export default function UsuariosPage() {
     setEmail('tarrillo@gmail.com');
     setPassword('');
     setRol('Admin');
+    setFormErrors({});
     setViewMode('form');
   };
 
@@ -130,24 +145,31 @@ export default function UsuariosPage() {
     } else {
       setRol('Vendedor');
     }
+    setFormErrors({});
     setViewMode('form');
   };
 
   // Guardar Usuario (Crear o Actualizar)
   const handleGuardar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nombre.trim()) {
-      showToast('error', 'El nombre del usuario es obligatorio.');
-      return;
+    const errores = validarFormulario(
+      { nombre, email, password: password.trim(), rol },
+      {
+        nombre: [obligatorio('El nombre del usuario es obligatorio.'), longitud(2, 100)],
+        email: [obligatorio('El correo electrónico es obligatorio.'), validarEmail],
+        password: usuarioToEdit
+          ? [validarPassword]
+          : [obligatorio('La contraseña es obligatoria para nuevos usuarios.'), validarPassword],
+        rol: [obligatorio('Debe seleccionar un rol.')],
+      }
+    );
+    // El nombre de usuario (login) se deriva de la parte local del correo
+    if (!usuarioToEdit && !errores.email) {
+      const errorUsername = validarUsername(email.trim().split('@')[0]);
+      if (errorUsername) errores.email = `La parte antes de "@" se usa como usuario. ${errorUsername}`;
     }
-    if (!email.trim()) {
-      showToast('error', 'El correo electrónico es obligatorio.');
-      return;
-    }
-    if (!usuarioToEdit && !password.trim()) {
-      showToast('error', 'La contraseña es obligatoria para nuevos usuarios.');
-      return;
-    }
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setSaving(true);
     const backendRol = rol === 'Admin' ? 'ADMIN' : rol === 'Farmacéutico' ? 'FARMACEUTICO' : 'CAJERO';
@@ -163,7 +185,7 @@ export default function UsuariosPage() {
         await updateUsuario(usuarioToEdit.id, updateData);
       } else if (!usuarioToEdit) {
         const createData: CreateUsuarioDTO = {
-          username: email.split('@')[0] || nombre.toLowerCase().replace(/\s+/g, ''),
+          username: email.trim().split('@')[0] || nombre.toLowerCase().replace(/\s+/g, ''),
           nombre: nombre.trim(),
           email: email.trim(),
           password: password.trim() || '123456',
@@ -172,8 +194,9 @@ export default function UsuariosPage() {
         };
         try {
           await createUsuario(createData);
-        } catch {
-          // Continuar localmente si el backend está desconectado
+        } catch (err) {
+          // Errores de validación del backend se muestran; si está desconectado, continuar localmente
+          if (extraerErroresBackend(err)) throw err;
         }
       }
 
@@ -207,8 +230,14 @@ export default function UsuariosPage() {
 
       setViewMode('list');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al guardar usuario';
-      showToast('error', msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err instanceof Error ? err.message : 'Error al guardar usuario',
+        { username: 'email' },
+        ['nombre', 'email', 'password', 'rol']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setSaving(false);
     }
@@ -407,7 +436,7 @@ export default function UsuariosPage() {
             </button>
           </div>
 
-          <form onSubmit={handleGuardar} className="space-y-6">
+          <form onSubmit={handleGuardar} noValidate className="space-y-6">
             {/* ─── CAMPO: NOMBRE ─── */}
             <div className="space-y-1.5">
               <label
@@ -421,10 +450,11 @@ export default function UsuariosPage() {
                 type="text"
                 required
                 value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
+                onChange={(e) => { setNombre(e.target.value); setFormErrors((prev) => sinError(prev, 'nombre')); }}
                 placeholder="Nombre del usuario"
-                className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-white hover:bg-slate-50/50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-white hover:bg-slate-50/50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.nombre ? 'border-red-500' : 'border-slate-200/80'}`}
               />
+              {formErrors.nombre && <p className="text-xs text-red-600">{formErrors.nombre}</p>}
             </div>
 
             {/* ─── CAMPO: EMAIL ─── */}
@@ -440,10 +470,11 @@ export default function UsuariosPage() {
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setFormErrors((prev) => sinError(prev, 'email')); }}
                 placeholder="tarrillo@gmail.com"
-                className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-[#eef5fc] hover:bg-[#e8f1fb] focus:bg-white rounded-xl border border-transparent focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-[#eef5fc] hover:bg-[#e8f1fb] focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.email ? 'border-red-500' : 'border-transparent'}`}
               />
+              {formErrors.email && <p className="text-xs text-red-600">{formErrors.email}</p>}
             </div>
 
             {/* ─── CAMPO: CONTRASEÑA ─── */}
@@ -458,12 +489,13 @@ export default function UsuariosPage() {
                 id="passwordInput"
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => { setPassword(e.target.value); setFormErrors((prev) => sinError(prev, 'password')); }}
                 placeholder="..."
-                className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-[#eef5fc] hover:bg-[#e8f1fb] focus:bg-white rounded-xl border border-transparent focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-[#eef5fc] hover:bg-[#e8f1fb] focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.password ? 'border-red-500' : 'border-transparent'}`}
               />
+              {formErrors.password && <p className="text-xs text-red-600">{formErrors.password}</p>}
               <p className="text-[11px] text-slate-400 mt-1">
-                Requerida para nuevos usuarios.
+                Requerida para nuevos usuarios: 8 a 64 caracteres, con al menos una letra y un número.
               </p>
             </div>
 

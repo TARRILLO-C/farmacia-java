@@ -1,0 +1,21 @@
+# Referencias bibliográficas
+
+- Beck, K. (2003). *Test-Driven Development: By Example*. Addison-Wesley.
+- Fowler, M. (2002). *Patterns of Enterprise Application Architecture*. Addison-Wesley.
+- Humble, J., & Farley, D. (2010). *Continuous Delivery: Reliable Software Releases through Build, Test, and Deployment Automation*. Addison-Wesley.
+- ISO/IEC/IEEE. (2022). *ISO/IEC/IEEE 29119-1: Software and systems engineering — Software testing — Part 1: General concepts*.
+- Myers, G. J., Sandler, C., & Badgett, T. (2011). *The Art of Software Testing* (3.ª ed.). Wiley.
+- OWASP Foundation. (2021). *OWASP Top 10:2021*. https://owasp.org/Top10/
+- OWASP Foundation. (2019). *Application Security Verification Standard 4.0*. https://owasp.org/www-project-application-security-verification-standard/
+- OWASP Foundation. *Authentication Cheat Sheet* y *Secure Headers Project*. https://cheatsheetseries.owasp.org/
+- OWASP Foundation. *Dependency-Check*. https://owasp.org/www-project-dependency-check/
+- Pressman, R. S., & Maxim, B. R. (2020). *Software Engineering: A Practitioner's Approach* (9.ª ed.). McGraw-Hill.
+- Sommerville, I. (2016). *Software Engineering* (10.ª ed.). Pearson.
+- Spring. *Spring Boot Reference Documentation: Actuator, Externalized Configuration, Logging, Task Execution and Scheduling*. https://docs.spring.io/spring-boot/
+- Spring. *Spring Security Reference*. https://docs.spring.io/spring-security/reference/
+- The Apache Software Foundation. *Maven: Introduction to the Build Lifecycle*. https://maven.apache.org/guides/introduction/introduction-to-the-lifecycle.html
+- Docker Inc. *Dockerfile best practices* y *Compose file reference*. https://docs.docker.com/
+- Micrometer. *Micrometer Documentation*. https://docs.micrometer.io/
+- Oracle / MySQL. *MySQL 8.4 Reference Manual — mysqldump*. https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html
+- Vercel. *Next.js Documentation — Deploying, output: standalone*. https://nextjs.org/docs
+- Wiggins, A. (2017). *The Twelve-Factor App*. https://12factor.net/

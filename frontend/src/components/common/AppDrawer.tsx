@@ -157,7 +157,7 @@ export function AppDrawer({
         )}
       >
         {onSubmit ? (
-          <form onSubmit={onSubmit} className="flex flex-col h-full w-full overflow-hidden">
+          <form onSubmit={onSubmit} noValidate className="flex flex-col h-full w-full overflow-hidden">
             {contentWrapper}
           </form>
         ) : (

@@ -47,6 +47,33 @@ import {
 import { getCompras, registrarCompra } from '@/services/compraService';
 import { getProveedores } from '@/services/proveedorService';
 import { getProductos } from '@/services/productoService';
+import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  fechaFutura,
+  enteroEnRango,
+  numeroPositivo,
+  numeroMaximo,
+  conMensaje,
+  tieneErrores,
+  sinError,
+  procesarErrorApi,
+  type ErroresFormulario,
+  type Validador,
+} from '@/lib/validaciones';
+
+const REGLAS_ITEM_COMPRA: Record<string, Validador[]> = {
+  productoId: [obligatorio('Seleccione un fármaco válido.')],
+  codigoLote: [obligatorio('Ingrese el número de lote para trazabilidad.'), longitud(1, 50)],
+  fechaVencimiento: [obligatorio('Indique la fecha de caducidad del lote.'), fechaFutura],
+  cantidad: [obligatorio('La cantidad es obligatoria.'), enteroEnRango(1, 100000)],
+  precioCompraUnitario: [
+    obligatorio('El precio unitario es obligatorio.'),
+    conMensaje(numeroPositivo, 'El precio unitario debe ser mayor a 0.'),
+    numeroMaximo(99999.99),
+  ],
+};
 
 interface ItemForm {
   productoId: number;
@@ -81,6 +108,8 @@ export default function ComprasPage() {
   const [itemVencimiento, setItemVencimiento] = React.useState('');
   const [itemCantidad, setItemCantidad] = React.useState<number>(10);
   const [itemPrecio, setItemPrecio] = React.useState<number>(5.0);
+  const [formErrors, setFormErrors] = React.useState<ErroresFormulario>({});
+  const [itemErrors, setItemErrors] = React.useState<ErroresFormulario>({});
 
   // Toast
   const [toast, setToast] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -126,6 +155,8 @@ export default function ComprasPage() {
     setItemVencimiento(defaultExp.toISOString().split('T')[0]);
     setItemCantidad(50);
     setItemPrecio(productos[0]?.precioCompra || 5.0);
+    setFormErrors({});
+    setItemErrors({});
     setIsNewDrawerOpen(true);
   };
 
@@ -138,22 +169,19 @@ export default function ComprasPage() {
   };
 
   const handleAddItem = () => {
-    if (!selectedProdId) {
-      showToast('error', 'Seleccione un fármaco válido.');
-      return;
-    }
-    if (!itemLote.trim()) {
-      showToast('error', 'Ingrese el número de lote para trazabilidad.');
-      return;
-    }
-    if (!itemVencimiento) {
-      showToast('error', 'Indique la fecha de caducidad del lote.');
-      return;
-    }
-    if (itemCantidad <= 0 || itemPrecio <= 0) {
-      showToast('error', 'Cantidad y precio deben ser mayores a cero.');
-      return;
-    }
+    const errores = validarFormulario(
+      {
+        productoId: selectedProdId,
+        codigoLote: itemLote,
+        fechaVencimiento: itemVencimiento,
+        cantidad: itemCantidad,
+        precioCompraUnitario: itemPrecio,
+      },
+      REGLAS_ITEM_COMPRA
+    );
+    setItemErrors(errores);
+    if (tieneErrores(errores)) return;
+    setFormErrors((prev) => sinError(prev, 'detalles'));
 
     const newItem: ItemForm = {
       productoId: Number(selectedProdId),
@@ -180,14 +208,25 @@ export default function ComprasPage() {
 
   const handleRegistrarCompra = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!proveedorId) {
-      showToast('error', 'Seleccione el proveedor autorizado.');
-      return;
-    }
+    const errores = validarFormulario(
+      { proveedorId, numeroComprobante },
+      {
+        proveedorId: [obligatorio('Seleccione el proveedor autorizado.')],
+        numeroComprobante: [obligatorio('El número de factura es obligatorio.'), longitud(3, 30)],
+      }
+    );
     if (items.length === 0) {
-      showToast('error', 'Debe agregar al menos un fármaco a la orden de compra.');
-      return;
+      errores.detalles = 'Debe agregar al menos un fármaco a la orden de compra.';
+    } else if (items.length > 200) {
+      errores.detalles = 'Una compra no puede tener más de 200 líneas de detalle.';
+    } else {
+      const indiceInvalido = items.findIndex((it) => tieneErrores(validarFormulario(it, REGLAS_ITEM_COMPRA)));
+      if (indiceInvalido >= 0) {
+        errores.detalles = `El ítem #${indiceInvalido + 1} tiene datos inválidos (revise lote, vencimiento, cantidad y precio). Quítelo y vuelva a agregarlo.`;
+      }
     }
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setIsSubmitting(true);
     const payload: CreateCompraDTO = {
@@ -209,8 +248,15 @@ export default function ComprasPage() {
       showToast('success', '¡Orden de compra y lotes ingresados al inventario exitosamente!');
       setIsNewDrawerOpen(false);
       loadData();
-    } catch (error: any) {
-      showToast('error', error.response?.data?.message || 'Error al registrar la compra.');
+    } catch (error: unknown) {
+      const { campos, general } = procesarErrorApi(
+        error,
+        'Error al registrar la compra.',
+        { numeroFactura: 'numeroComprobante' },
+        ['proveedorId', 'numeroComprobante', 'detalles']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setIsSubmitting(false);
     }
@@ -515,8 +561,11 @@ export default function ComprasPage() {
               <select
                 id="proveedor"
                 value={proveedorId}
-                onChange={(e) => setProveedorId(Number(e.target.value))}
-                className="flex h-9 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-[#319795]/20 focus:border-[#319795]"
+                onChange={(e) => {
+                  setProveedorId(e.target.value ? Number(e.target.value) : '');
+                  setFormErrors((prev) => sinError(prev, 'proveedorId'));
+                }}
+                className={`flex h-9 w-full rounded-xl border bg-white px-3 py-1.5 text-xs text-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-[#319795]/20 focus:border-[#319795] ${formErrors.proveedorId ? 'border-red-500' : 'border-slate-200'}`}
                 required
               >
                 <option value="">Seleccione el proveedor...</option>
@@ -526,6 +575,7 @@ export default function ComprasPage() {
                   </option>
                 ))}
               </select>
+              {formErrors.proveedorId && <p className="text-xs text-red-600">{formErrors.proveedorId}</p>}
             </div>
 
             {/* Tipo de Comprobante */}
@@ -548,15 +598,19 @@ export default function ComprasPage() {
             {/* N° Comprobante */}
             <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="numComp" className="text-xs font-bold text-slate-700">
-                N° de Serie / Factura
+                N° de Serie / Factura <span className="text-rose-500">*</span>
               </Label>
               <Input
                 id="numComp"
                 value={numeroComprobante}
-                onChange={(e) => setNumeroComprobante(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setNumeroComprobante(e.target.value.toUpperCase());
+                  setFormErrors((prev) => sinError(prev, 'numeroComprobante'));
+                }}
                 placeholder="Ej: F001-0004589"
-                className="font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+                className={`font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${formErrors.numeroComprobante ? 'border-red-500' : ''}`}
               />
+              {formErrors.numeroComprobante && <p className="text-xs text-red-600">{formErrors.numeroComprobante}</p>}
             </div>
 
             {/* Observaciones */}
@@ -587,7 +641,10 @@ export default function ComprasPage() {
                 <Label className="text-xs font-semibold text-slate-700">Fármaco a ingresar</Label>
                 <select
                   value={selectedProdId}
-                  onChange={(e) => handleProductSelectChange(Number(e.target.value))}
+                  onChange={(e) => {
+                    handleProductSelectChange(Number(e.target.value));
+                    setItemErrors((prev) => sinError(prev, 'productoId'));
+                  }}
                   className="flex h-9 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-[#319795]/20 focus:border-[#319795]"
                 >
                   {productos.map((p) => (
@@ -596,6 +653,7 @@ export default function ComprasPage() {
                     </option>
                   ))}
                 </select>
+                {itemErrors.productoId && <p className="text-xs text-red-600">{itemErrors.productoId}</p>}
               </div>
 
               {/* Lote */}
@@ -603,10 +661,14 @@ export default function ComprasPage() {
                 <Label className="text-xs font-semibold text-slate-700">Lote Asignado</Label>
                 <Input
                   value={itemLote}
-                  onChange={(e) => setItemLote(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    setItemLote(e.target.value.toUpperCase());
+                    setItemErrors((prev) => sinError(prev, 'codigoLote'));
+                  }}
                   placeholder="Ej: LOT-2026-01"
-                  className="font-mono text-xs h-9 rounded-xl border-slate-200 bg-white"
+                  className={`font-mono text-xs h-9 rounded-xl border-slate-200 bg-white ${itemErrors.codigoLote ? 'border-red-500' : ''}`}
                 />
+                {itemErrors.codigoLote && <p className="text-xs text-red-600">{itemErrors.codigoLote}</p>}
               </div>
 
               {/* Vencimiento */}
@@ -615,9 +677,13 @@ export default function ComprasPage() {
                 <Input
                   type="date"
                   value={itemVencimiento}
-                  onChange={(e) => setItemVencimiento(e.target.value)}
-                  className="text-xs h-9 rounded-xl border-slate-200 bg-white"
+                  onChange={(e) => {
+                    setItemVencimiento(e.target.value);
+                    setItemErrors((prev) => sinError(prev, 'fechaVencimiento'));
+                  }}
+                  className={`text-xs h-9 rounded-xl border-slate-200 bg-white ${itemErrors.fechaVencimiento ? 'border-red-500' : ''}`}
                 />
+                {itemErrors.fechaVencimiento && <p className="text-xs text-red-600">{itemErrors.fechaVencimiento}</p>}
               </div>
 
               {/* Cantidad */}
@@ -627,9 +693,13 @@ export default function ComprasPage() {
                   type="number"
                   min={1}
                   value={itemCantidad}
-                  onChange={(e) => setItemCantidad(Number(e.target.value))}
-                  className="font-mono text-xs h-9 rounded-xl border-slate-200 bg-white"
+                  onChange={(e) => {
+                    setItemCantidad(Number(e.target.value));
+                    setItemErrors((prev) => sinError(prev, 'cantidad'));
+                  }}
+                  className={`font-mono text-xs h-9 rounded-xl border-slate-200 bg-white ${itemErrors.cantidad ? 'border-red-500' : ''}`}
                 />
+                {itemErrors.cantidad && <p className="text-xs text-red-600">{itemErrors.cantidad}</p>}
               </div>
 
               {/* Precio Compra */}
@@ -640,9 +710,13 @@ export default function ComprasPage() {
                   step="0.01"
                   min={0.01}
                   value={itemPrecio}
-                  onChange={(e) => setItemPrecio(Number(e.target.value))}
-                  className="font-mono text-xs h-9 rounded-xl border-slate-200 bg-white"
+                  onChange={(e) => {
+                    setItemPrecio(Number(e.target.value));
+                    setItemErrors((prev) => sinError(prev, 'precioCompraUnitario'));
+                  }}
+                  className={`font-mono text-xs h-9 rounded-xl border-slate-200 bg-white ${itemErrors.precioCompraUnitario ? 'border-red-500' : ''}`}
                 />
+                {itemErrors.precioCompraUnitario && <p className="text-xs text-red-600">{itemErrors.precioCompraUnitario}</p>}
               </div>
             </div>
 
@@ -656,6 +730,7 @@ export default function ComprasPage() {
               <Plus className="w-3.5 h-3.5 mr-1" />
               + Agregar Fármaco a la Lista
             </Button>
+            {formErrors.detalles && <p className="text-xs text-red-600">{formErrors.detalles}</p>}
           </div>
 
           {/* Tabla de Ítems Agregados */}

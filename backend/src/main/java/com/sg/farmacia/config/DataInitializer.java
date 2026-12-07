@@ -235,7 +235,7 @@ public class DataInitializer implements CommandLineRunner {
         if (proveedorRepository.count() == 0) {
             proveedorRepository.saveAll(Arrays.asList(
                     Proveedor.builder()
-                            .ruc("20100123456")
+                            .ruc("20100123453")
                             .razonSocial("Droguería y Distribuidora Continental S.A.C.")
                             .contacto("Ing. Roberto Silva")
                             .telefono("014332211")
@@ -243,7 +243,7 @@ public class DataInitializer implements CommandLineRunner {
                             .activo(true)
                             .build(),
                     Proveedor.builder()
-                            .ruc("20501234567")
+                            .ruc("20501234568")
                             .razonSocial("Farmacéutica Panamericana S.A.")
                             .contacto("Lic. Lucía Torres")
                             .telefono("015443322")

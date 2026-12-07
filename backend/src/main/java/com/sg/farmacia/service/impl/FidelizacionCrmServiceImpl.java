@@ -113,7 +113,8 @@ public class FidelizacionCrmServiceImpl implements FidelizacionCrmService {
     public void acumularPuntos(Long clienteId, int puntos) {
         fidelizacionRepository.findByClienteId(clienteId).ifPresent(f -> {
             int actuales = f.getPuntosAcumulados() != null ? f.getPuntosAcumulados() : 0;
-            f.setPuntosAcumulados(actuales + puntos);
+            // puntos negativos = reversión por anulación; el saldo nunca queda por debajo de cero
+            f.setPuntosAcumulados(Math.max(0, actuales + puntos));
             fidelizacionRepository.save(f);
         });
     }

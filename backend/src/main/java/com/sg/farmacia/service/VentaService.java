@@ -16,4 +16,6 @@ public interface VentaService {
     List<VentaResponseDTO> listarPorClienteId(Long clienteId);
 
     VentaResponseDTO obtenerPorId(Long id);
+
+    VentaResponseDTO anularVenta(Long id, String motivo);
 }

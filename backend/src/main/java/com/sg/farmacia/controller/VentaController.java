@@ -4,7 +4,10 @@ import com.sg.farmacia.dto.ApiResponse;
 import com.sg.farmacia.dto.venta.VentaRequestDTO;
 import com.sg.farmacia.dto.venta.VentaResponseDTO;
 import com.sg.farmacia.service.VentaService;
+import com.sg.farmacia.dto.venta.AnulacionVentaRequestDTO;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import org.springframework.validation.annotation.Validated;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@Validated
 @RestController
 @RequestMapping("/api/v1/ventas")
 @RequiredArgsConstructor
@@ -43,8 +47,18 @@ public class VentaController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<VentaResponseDTO>> obtenerPorId(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<VentaResponseDTO>> obtenerPorId(@PathVariable @Positive Long id) {
         VentaResponseDTO venta = ventaService.obtenerPorId(id);
         return ResponseEntity.ok(ApiResponse.success(venta, "Venta encontrada con éxito"));
+    }
+
+    /**
+     * RF-10 / Proceso 05: anula una venta del turno y reincorpora el stock (solo ADMIN, ver SecurityConfig).
+     */
+    @PatchMapping("/{id}/anular")
+    public ResponseEntity<ApiResponse<VentaResponseDTO>> anular(@PathVariable @Positive Long id,
+                                                                @Valid @RequestBody AnulacionVentaRequestDTO dto) {
+        VentaResponseDTO venta = ventaService.anularVenta(id, dto.getMotivo());
+        return ResponseEntity.ok(ApiResponse.success(venta, "Venta anulada y stock reincorporado"));
     }
 }

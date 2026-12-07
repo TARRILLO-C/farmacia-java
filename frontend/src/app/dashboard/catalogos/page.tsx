@@ -70,6 +70,19 @@ import {
   updatePresentacion,
   deletePresentacion,
 } from '@/services/presentacionService';
+import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  maxLongitud,
+  email as validarEmail,
+  telefono as validarTelefono,
+  tieneErrores,
+  sinError,
+  procesarErrorApi,
+  type ErroresFormulario,
+  type Validador,
+} from '@/lib/validaciones';
 
 type TabKey = 'laboratorios' | 'principios' | 'presentaciones';
 
@@ -98,6 +111,7 @@ export default function CatalogosPage() {
   const [telefono, setTelefono] = React.useState('');
   const [email, setEmail] = React.useState('');
   const [activo, setActivo] = React.useState(true);
+  const [formErrors, setFormErrors] = React.useState<ErroresFormulario>({});
 
   // Toast
   const [toast, setToast] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -148,6 +162,7 @@ export default function CatalogosPage() {
       setEmail('');
       setActivo(true);
     }
+    setFormErrors({});
     setIsDrawerOpen(true);
   };
 
@@ -158,10 +173,24 @@ export default function CatalogosPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nombre.trim()) {
-      showToast('error', 'El nombre es obligatorio.');
-      return;
-    }
+    const reglas: Record<string, Validador[]> =
+      activeTab === 'laboratorios'
+        ? {
+            nombre: [obligatorio('El nombre del laboratorio es obligatorio.'), longitud(2, 100)],
+            telefono: [validarTelefono],
+            email: [validarEmail],
+          }
+        : activeTab === 'principios'
+        ? {
+            nombre: [obligatorio('El nombre del principio activo es obligatorio.'), longitud(2, 150)],
+            descripcion: [maxLongitud(500)],
+          }
+        : {
+            nombre: [obligatorio('El nombre de la presentación es obligatorio.'), longitud(2, 80)],
+          };
+    const errores = validarFormulario({ nombre, telefono, email, descripcion }, reglas);
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setIsSubmitting(true);
     try {
@@ -210,8 +239,15 @@ export default function CatalogosPage() {
       }
       handleCloseDrawer();
       loadData();
-    } catch (error: any) {
-      showToast('error', error.response?.data?.message || 'Error al procesar el catálogo.');
+    } catch (error: unknown) {
+      const { campos, general } = procesarErrorApi(
+        error,
+        'Error al procesar el catálogo.',
+        {},
+        ['nombre', 'telefono', 'email', 'descripcion']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setIsSubmitting(false);
     }
@@ -655,7 +691,10 @@ export default function CatalogosPage() {
             <Input
               id="nombre"
               value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
+              onChange={(e) => {
+                setNombre(e.target.value);
+                setFormErrors((prev) => sinError(prev, 'nombre'));
+              }}
               placeholder={`Ej: ${
                 activeTab === 'laboratorios'
                   ? 'Laboratorios Bagó S.A.'
@@ -663,9 +702,10 @@ export default function CatalogosPage() {
                   ? 'Paracetamol (Acetaminofén)'
                   : 'Caja x 30 Tabletas Recubiertas'
               }`}
-              className="text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+              className={`text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${formErrors.nombre ? 'border-red-500' : ''}`}
               required
             />
+            {formErrors.nombre && <p className="text-xs text-red-600">{formErrors.nombre}</p>}
           </div>
 
           {/* Código (para laboratorios y principios) */}
@@ -694,10 +734,14 @@ export default function CatalogosPage() {
                 <Input
                   id="telefono"
                   value={telefono}
-                  onChange={(e) => setTelefono(e.target.value)}
+                  onChange={(e) => {
+                  setTelefono(e.target.value);
+                  setFormErrors((prev) => sinError(prev, 'telefono'));
+                }}
                   placeholder="Ej: 01-445-8890"
-                  className="text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+                  className={`text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${formErrors.telefono ? 'border-red-500' : ''}`}
                 />
+                {formErrors.telefono && <p className="text-xs text-red-600">{formErrors.telefono}</p>}
               </div>
 
               <div className="space-y-1.5">
@@ -708,10 +752,14 @@ export default function CatalogosPage() {
                   id="email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                  setEmail(e.target.value);
+                  setFormErrors((prev) => sinError(prev, 'email'));
+                }}
                   placeholder="contacto@lab.com"
-                  className="text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+                  className={`text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${formErrors.email ? 'border-red-500' : ''}`}
                 />
+                {formErrors.email && <p className="text-xs text-red-600">{formErrors.email}</p>}
               </div>
             </div>
           )}
@@ -726,10 +774,14 @@ export default function CatalogosPage() {
                 id="descripcion"
                 rows={3}
                 value={descripcion}
-                onChange={(e) => setDescripcion(e.target.value)}
+                onChange={(e) => {
+                  setDescripcion(e.target.value);
+                  setFormErrors((prev) => sinError(prev, 'descripcion'));
+                }}
                 placeholder="Observaciones clínicas, advertencias o detalles de la forma farmacéutica..."
-                className="w-full text-xs p-2.5 rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#319795]/20 focus:border-[#319795]"
+                className={`w-full text-xs p-2.5 rounded-xl border bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#319795]/20 focus:border-[#319795] ${formErrors.descripcion ? 'border-red-500' : 'border-slate-200'}`}
               />
+              {formErrors.descripcion && <p className="text-xs text-red-600">{formErrors.descripcion}</p>}
             </div>
           )}
 

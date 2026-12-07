@@ -1,7 +1,6 @@
 package com.sg.farmacia.dto.presentacion;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.*;
 import lombok.*;
 
 @Data

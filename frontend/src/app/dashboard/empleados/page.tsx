@@ -47,6 +47,18 @@ import {
   updateEmpleado,
   deleteEmpleado,
 } from '@/services/empleadoService';
+import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  dni as validarDni,
+  soloLetras,
+  telefono as validarTelefono,
+  tieneErrores,
+  sinError,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
 
 export default function EmpleadosPage() {
   const [empleados, setEmpleados] = React.useState<Empleado[]>([]);
@@ -55,6 +67,7 @@ export default function EmpleadosPage() {
   const [isDrawerOpen, setIsDrawerOpen] = React.useState(false);
   const [editingEmpleado, setEditingEmpleado] = React.useState<Empleado | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [formErrors, setFormErrors] = React.useState<ErroresFormulario>({});
 
   // Delete dialog
   const [empleadoToDelete, setEmpleadoToDelete] = React.useState<Empleado | null>(null);
@@ -113,6 +126,7 @@ export default function EmpleadosPage() {
         activo: true,
       });
     }
+    setFormErrors({});
     setIsDrawerOpen(true);
   };
 
@@ -123,15 +137,17 @@ export default function EmpleadosPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.dni.trim() || !formData.nombres.trim() || !formData.apellidos.trim()) {
-      showToast('error', 'DNI, Nombres y Apellidos son obligatorios.');
-      return;
-    }
-
-    if (formData.dni.length !== 8) {
-      showToast('error', 'El DNI debe contener exactamente 8 dígitos numéricos.');
-      return;
-    }
+    const errores = validarFormulario(
+      { ...formData },
+      {
+        dni: [obligatorio('El DNI es obligatorio.'), validarDni],
+        nombres: [obligatorio('Los nombres son obligatorios.'), longitud(2, 80), soloLetras],
+        apellidos: [obligatorio('Los apellidos son obligatorios.'), longitud(2, 80), soloLetras],
+        telefono: [validarTelefono],
+      }
+    );
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setIsSubmitting(true);
     try {
@@ -144,8 +160,15 @@ export default function EmpleadosPage() {
       }
       handleCloseDrawer();
       loadEmpleados();
-    } catch (error: any) {
-      showToast('error', error.response?.data?.message || 'Error al procesar el empleado.');
+    } catch (error: unknown) {
+      const { campos, general } = procesarErrorApi(
+        error,
+        'Error al procesar el empleado.',
+        {},
+        ['dni', 'nombres', 'apellidos', 'telefono']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setIsSubmitting(false);
     }
@@ -473,11 +496,15 @@ export default function EmpleadosPage() {
               id="dni"
               maxLength={8}
               value={formData.dni}
-              onChange={(e) => setFormData({ ...formData, dni: e.target.value.replace(/\D/g, '') })}
+              onChange={(e) => {
+                setFormData({ ...formData, dni: e.target.value.replace(/\D/g, '') });
+                setFormErrors((prev) => sinError(prev, 'dni'));
+              }}
               placeholder="Ej: 72891234"
-              className="font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+              className={`font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${formErrors.dni ? 'border-red-500' : ''}`}
               required
             />
+            {formErrors.dni && <p className="text-xs text-red-600">{formErrors.dni}</p>}
           </div>
 
           {/* Nombres */}
@@ -488,11 +515,15 @@ export default function EmpleadosPage() {
             <Input
               id="nombres"
               value={formData.nombres}
-              onChange={(e) => setFormData({ ...formData, nombres: e.target.value })}
+              onChange={(e) => {
+                setFormData({ ...formData, nombres: e.target.value });
+                setFormErrors((prev) => sinError(prev, 'nombres'));
+              }}
               placeholder="Ej: Juan Carlos"
-              className="text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+              className={`text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${formErrors.nombres ? 'border-red-500' : ''}`}
               required
             />
+            {formErrors.nombres && <p className="text-xs text-red-600">{formErrors.nombres}</p>}
           </div>
 
           {/* Apellidos */}
@@ -503,11 +534,15 @@ export default function EmpleadosPage() {
             <Input
               id="apellidos"
               value={formData.apellidos}
-              onChange={(e) => setFormData({ ...formData, apellidos: e.target.value })}
+              onChange={(e) => {
+                setFormData({ ...formData, apellidos: e.target.value });
+                setFormErrors((prev) => sinError(prev, 'apellidos'));
+              }}
               placeholder="Ej: Pérez Quispe"
-              className="text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+              className={`text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${formErrors.apellidos ? 'border-red-500' : ''}`}
               required
             />
+            {formErrors.apellidos && <p className="text-xs text-red-600">{formErrors.apellidos}</p>}
           </div>
 
           {/* Teléfono */}
@@ -518,10 +553,14 @@ export default function EmpleadosPage() {
             <Input
               id="telefono"
               value={formData.telefono || ''}
-              onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
+              onChange={(e) => {
+                setFormData({ ...formData, telefono: e.target.value });
+                setFormErrors((prev) => sinError(prev, 'telefono'));
+              }}
               placeholder="Ej: 987654321"
-              className="text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+              className={`text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${formErrors.telefono ? 'border-red-500' : ''}`}
             />
+            {formErrors.telefono && <p className="text-xs text-red-600">{formErrors.telefono}</p>}
           </div>
 
           {/* Estado Activo */}

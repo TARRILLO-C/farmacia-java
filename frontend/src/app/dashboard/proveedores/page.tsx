@@ -19,6 +19,19 @@ import {
 } from '@/services/proveedorService';
 import { consultarRuc } from '@/services/consultaService';
 import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  ruc as validarRuc,
+  email as validarEmail,
+  telefono as validarTelefono,
+  tieneErrores,
+  sinError,
+  extraerErroresBackend,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -81,6 +94,7 @@ export default function ProveedoresPage() {
   const [direccion, setDireccion] = useState('');
   const [searchingRuc, setSearchingRuc] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [formErrors, setFormErrors] = useState<ErroresFormulario>({});
 
   // Eliminación
   const [proveedorToDelete, setProveedorToDelete] = useState<Proveedor | null>(null);
@@ -163,6 +177,7 @@ export default function ProveedoresPage() {
     setEmail('');
     setTelefono('');
     setDireccion('');
+    setFormErrors({});
     setViewMode('form');
   };
 
@@ -175,6 +190,7 @@ export default function ProveedoresPage() {
     setEmail(p.email || '');
     setTelefono(p.telefono || '');
     setDireccion(p.direccion || '');
+    setFormErrors({});
     setViewMode('form');
   };
 
@@ -230,10 +246,17 @@ export default function ProveedoresPage() {
   // Guardar Proveedor (Crear o Actualizar)
   const handleGuardar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!razonSocial.trim()) {
-      showToast('error', 'La Razón Social o Nombre del proveedor es obligatorio.');
-      return;
-    }
+    const errores = validarFormulario(
+      { ruc, razonSocial, email, telefono },
+      {
+        ruc: [obligatorio('El RUC del proveedor es obligatorio.'), validarRuc],
+        razonSocial: [obligatorio('La Razón Social o Nombre del proveedor es obligatorio.'), longitud(2, 150)],
+        email: [validarEmail],
+        telefono: [validarTelefono],
+      }
+    );
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setSaving(true);
     try {
@@ -257,8 +280,9 @@ export default function ProveedoresPage() {
         };
         try {
           await createProveedor(createData);
-        } catch {
-          // Continuar localmente si el backend no responde
+        } catch (err) {
+          // Errores de validación del backend se muestran; si no responde, continuar localmente
+          if (extraerErroresBackend(err)) throw err;
         }
       }
 
@@ -296,8 +320,14 @@ export default function ProveedoresPage() {
 
       setViewMode('list');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al guardar proveedor';
-      showToast('error', msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err instanceof Error ? err.message : 'Error al guardar proveedor',
+        {},
+        ['ruc', 'razonSocial', 'email', 'telefono']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setSaving(false);
     }
@@ -503,7 +533,7 @@ export default function ProveedoresPage() {
             </button>
           </div>
 
-          <form onSubmit={handleGuardar} className="space-y-6">
+          <form onSubmit={handleGuardar} noValidate className="space-y-6">
             {/* ─── FILA 1: RUC (con Buscar y soporte Enter/Tab) ─── */}
             <div className="space-y-1.5">
               <label
@@ -518,10 +548,10 @@ export default function ProveedoresPage() {
                   type="text"
                   maxLength={11}
                   value={ruc}
-                  onChange={(e) => setRuc(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) => { setRuc(e.target.value.replace(/\D/g, '')); setFormErrors((prev) => sinError(prev, 'ruc')); }}
                   onKeyDown={handleRucKeyDown}
                   placeholder="Ingrese el RUC (11 dígitos)"
-                  className="flex-1 h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                  className={`flex-1 h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.ruc ? 'border-red-500' : 'border-slate-200/80'}`}
                 />
                 <button
                   type="button"
@@ -537,6 +567,7 @@ export default function ProveedoresPage() {
                   <span>BUSCAR</span>
                 </button>
               </div>
+              {formErrors.ruc && <p className="text-xs text-red-600">{formErrors.ruc}</p>}
             </div>
 
             {/* ─── FILA 2: RAZÓN SOCIAL / NOMBRE + ESTADO SUNAT ─── */}
@@ -553,10 +584,11 @@ export default function ProveedoresPage() {
                   type="text"
                   required
                   value={razonSocial}
-                  onChange={(e) => setRazonSocial(e.target.value)}
+                  onChange={(e) => { setRazonSocial(e.target.value); setFormErrors((prev) => sinError(prev, 'razonSocial')); }}
                   placeholder="Nombre del proveedor"
-                  className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                  className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.razonSocial ? 'border-red-500' : 'border-slate-200/80'}`}
                 />
+                {formErrors.razonSocial && <p className="text-xs text-red-600">{formErrors.razonSocial}</p>}
               </div>
 
               <div className="space-y-1.5">
@@ -591,10 +623,11 @@ export default function ProveedoresPage() {
                   id="emailInput"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => { setEmail(e.target.value); setFormErrors((prev) => sinError(prev, 'email')); }}
                   placeholder="correo@ejemplo.com"
-                  className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                  className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.email ? 'border-red-500' : 'border-slate-200/80'}`}
                 />
+                {formErrors.email && <p className="text-xs text-red-600">{formErrors.email}</p>}
               </div>
 
               <div className="space-y-1.5">
@@ -608,10 +641,11 @@ export default function ProveedoresPage() {
                   id="telefonoInput"
                   type="tel"
                   value={telefono}
-                  onChange={(e) => setTelefono(e.target.value)}
+                  onChange={(e) => { setTelefono(e.target.value); setFormErrors((prev) => sinError(prev, 'telefono')); }}
                   placeholder="Número de teléfono"
-                  className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                  className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.telefono ? 'border-red-500' : 'border-slate-200/80'}`}
                 />
+                {formErrors.telefono && <p className="text-xs text-red-600">{formErrors.telefono}</p>}
               </div>
             </div>
 

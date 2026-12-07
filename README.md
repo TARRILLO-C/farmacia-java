@@ -147,21 +147,14 @@ cd farmacia-java
 ```
 
 #### Paso 2: Configuración y Arranque del Backend (Spring Boot)
-1. Verificar los parámetros de conexión en [application.properties](file:///backend/src/main/resources/application.properties):
+1. La configuración se toma de variables de entorno (ver [backend/.env.example](backend/.env.example)). En local basta con crear `backend/.env.properties` (ignorado por Git) con los valores propios:
    ```properties
-   spring.application.name=farmacia
-   server.port=8080
-
-   # Conexión a Base de Datos MySQL
-   spring.datasource.url=jdbc:mysql://localhost:3306/farmacia_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-   spring.datasource.username=root
-   spring.datasource.password=tu_contraseña
-
-   # Hibernate JPA
-   spring.jpa.hibernate.ddl-auto=update
-   spring.jpa.show-sql=true
-   spring.jpa.properties.hibernate.format_sql=true
+   DB_URL=jdbc:mysql://localhost:3307/farmacia_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=America/Lima&allowPublicKeyRetrieval=true
+   DB_USERNAME=root
+   DB_PASSWORD=tu_contraseña
+   APIPERU_TOKEN=tu_token_de_apiperu
    ```
+   El perfil por defecto es `dev`. En producción se usa `SPRING_PROFILES_ACTIVE=prod`, que **exige** `JWT_SECRET`.
 2. Ejecutar el servidor con el wrapper de Maven:
    - **En Windows (PowerShell / CMD):**
      ```powershell
@@ -190,6 +183,18 @@ cd farmacia-java
    ```
 4. Abrir en el navegador: [http://localhost:3000](http://localhost:3000).
 
+#### Alternativa: todo el sistema con Docker Compose
+```bash
+cp .env.example .env      # completar MYSQL_ROOT_PASSWORD, DB_PASSWORD y JWT_SECRET
+docker compose up -d --build
+```
+Levanta MySQL 8.4, el backend (`:8080`) y el frontend (`:3000`) con health checks. Ver el [plan de despliegue](documentacion/proyecto-final/04-plan-despliegue.md).
+
+#### Pruebas
+```bash
+cd backend && ./mvnw verify   # 87 pruebas (unitarias, integración y seguridad) + reporte JaCoCo en target/site/jacoco
+```
+
 ---
 
 ### 8.1.4. Catálogo de Endpoints RESTful de la API
@@ -210,6 +215,13 @@ El backend expone una API REST organizada por entidades de dominio, retornando r
 | `POST`| `/api/clientes` | Registra un nuevo cliente regular o "Cliente Amigo" | `ClienteRequestDTO` |
 | `GET` | `/api/categorias` | Obtiene las familias y categorías farmacéuticas | Ninguno |
 | `POST`| `/api/categorias` | Registra una nueva categoría de fármacos | `CategoriaRequestDTO` |
+| `PATCH`| `/api/v1/ventas/{id}/anular` | Anula una venta del día y devuelve el stock (solo ADMIN) | `AnulacionVentaRequestDTO` (`motivo`) |
+| `GET` | `/api/v1/mantenimiento/estado` | Cron jobs de mantenimiento y su última ejecución (solo ADMIN) | Ninguno |
+| `POST`| `/api/v1/mantenimiento/jobs/{job}` | Ejecuta manualmente un job de mantenimiento (solo ADMIN) | Nombre del job en ruta |
+| `GET` | `/actuator/health` | Estado de salud (BD, disco, inventario) | Público; detalle solo ADMIN |
+| `GET` | `/actuator/metrics`, `/actuator/prometheus` | Métricas de rendimiento y de negocio (solo ADMIN) | Ninguno |
+
+> La documentación del proyecto final (pruebas, seguridad, despliegue, monitoreo y mantenimiento) está en [documentacion/proyecto-final](documentacion/proyecto-final/README.md).
 
 ---
 

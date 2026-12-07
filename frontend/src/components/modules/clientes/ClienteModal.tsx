@@ -20,6 +20,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  maxLongitud,
+  patron,
+  dni,
+  ruc,
+  email as validarEmail,
+  telefono as validarTelefono,
+  tieneErrores,
+  procesarErrorApi,
+} from '@/lib/validaciones';
 
 interface ClienteModalProps {
   isOpen: boolean;
@@ -100,34 +113,32 @@ export const ClienteModal: React.FC<ClienteModalProps> = ({
   };
 
   const validate = (): boolean => {
-    const newErrors: Record<string, string> = {};
-
-    if (!documentoIdentidad.trim()) {
-      newErrors.documentoIdentidad = 'El número de documento es obligatorio.';
-    } else if (tipoDocumento === 'DNI' && !/^\d{8}$/.test(documentoIdentidad.trim())) {
-      newErrors.documentoIdentidad = 'El DNI debe contener exactamente 8 dígitos numéricos.';
-    } else if (tipoDocumento === 'RUC' && !/^\d{11}$/.test(documentoIdentidad.trim())) {
-      newErrors.documentoIdentidad = 'El RUC debe contener exactamente 11 dígitos numéricos.';
-    }
-
-    if (!nombre.trim()) {
-      newErrors.nombre = 'El nombre es obligatorio.';
-    }
-
-    if (!apellido.trim()) {
-      newErrors.apellido = 'El apellido es obligatorio.';
-    }
-
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      newErrors.email = 'Introduce un correo electrónico válido.';
-    }
-
-    if (esClienteAmigo && !codigoClienteAmigo.trim()) {
-      newErrors.codigoClienteAmigo = 'El código de ClienteAmigo no puede estar vacío.';
+    const reglaDocumento =
+      tipoDocumento === 'DNI'
+        ? [dni]
+        : tipoDocumento === 'RUC'
+          ? [ruc]
+          : [longitud(8, 20), patron(/^[A-Za-z0-9]+$/, 'El documento solo puede contener letras y números.')];
+    const newErrors = validarFormulario(
+      { documentoIdentidad, nombre, apellido, email, telefono, direccion, codigoClienteAmigo },
+      {
+        documentoIdentidad: [obligatorio('El número de documento es obligatorio.'), ...reglaDocumento],
+        nombre: [obligatorio('El nombre es obligatorio.'), maxLongitud(100)],
+        apellido: [obligatorio('El apellido es obligatorio.'), maxLongitud(100)],
+        email: [validarEmail],
+        telefono: [validarTelefono],
+        direccion: [maxLongitud(255)],
+        codigoClienteAmigo: esClienteAmigo
+          ? [obligatorio('El código de ClienteAmigo no puede estar vacío.'), maxLongitud(30)]
+          : [],
+      }
+    );
+    if (!newErrors.nombre && !newErrors.apellido && `${nombre.trim()} ${apellido.trim()}`.length > 150) {
+      newErrors.nombre = 'El nombre completo (nombre y apellido) no puede exceder los 150 caracteres.';
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return !tieneErrores(newErrors);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -175,10 +186,13 @@ export const ClienteModal: React.FC<ClienteModalProps> = ({
       onSubmitSuccess();
       onClose();
     } catch (err: unknown) {
-      const errorMsg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message || 'Error al guardar el cliente. Verifica los datos ingresados.';
-      setErrors({ general: errorMsg });
+      const { campos, general } = procesarErrorApi(
+        err,
+        'Error al guardar el cliente. Verifica los datos ingresados.',
+        { numeroDocumento: 'documentoIdentidad', nombreCompleto: 'nombre', numeroClienteAmigo: 'codigoClienteAmigo' },
+        ['documentoIdentidad', 'nombre', 'apellido', 'email', 'telefono', 'direccion', 'codigoClienteAmigo']
+      );
+      setErrors({ ...campos, general });
     } finally {
       setIsSubmitting(false);
     }
@@ -319,9 +333,15 @@ export const ClienteModal: React.FC<ClienteModalProps> = ({
                   value={telefono}
                   onChange={(e) => setTelefono(e.target.value)}
                   placeholder="Ej: 987654321"
-                  className="pl-9"
+                  className={`pl-9 ${errors.telefono ? 'border-rose-400 focus:ring-rose-200' : ''}`}
                 />
               </div>
+              {errors.telefono && (
+                <p className="text-xs text-rose-600 mt-1 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{errors.telefono}</span>
+                </p>
+              )}
             </div>
 
             <div>
@@ -338,7 +358,7 @@ export const ClienteModal: React.FC<ClienteModalProps> = ({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Ej: cliente@correo.com"
-                  className="pl-9"
+                  className={`pl-9 ${errors.email ? 'border-rose-400 focus:ring-rose-200' : ''}`}
                 />
               </div>
               {errors.email && (
@@ -365,9 +385,15 @@ export const ClienteModal: React.FC<ClienteModalProps> = ({
                   value={direccion}
                   onChange={(e) => setDireccion(e.target.value)}
                   placeholder="Ej: Av. Los Libertadores 450, Chiclayo"
-                  className="pl-9"
+                  className={`pl-9 ${errors.direccion ? 'border-rose-400 focus:ring-rose-200' : ''}`}
                 />
               </div>
+              {errors.direccion && (
+                <p className="text-xs text-rose-600 mt-1 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{errors.direccion}</span>
+                </p>
+              )}
             </div>
 
             <div>
@@ -436,6 +462,12 @@ export const ClienteModal: React.FC<ClienteModalProps> = ({
                         Regenerar
                       </Button>
                     </div>
+              {errors.codigoClienteAmigo && (
+                <p className="text-xs text-rose-600 mt-1 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{errors.codigoClienteAmigo}</span>
+                </p>
+              )}
                   </div>
 
                   <div className="p-2.5 rounded-xl bg-white/80 border border-[#319795]/20 text-[11px] text-slate-600 flex items-center gap-2">

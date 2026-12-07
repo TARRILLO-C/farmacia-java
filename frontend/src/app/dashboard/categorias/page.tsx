@@ -15,6 +15,17 @@ import {
 } from 'lucide-react';
 import { Categoria, CreateCategoriaDTO } from '@/types';
 import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  maxLongitud,
+  tieneErrores,
+  sinError,
+  extraerErroresBackend,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
+import {
   getCategorias,
   createCategoria,
   updateCategoria,
@@ -74,6 +85,7 @@ export default function CategoriasPage() {
   });
 
   const [saving, setSaving] = useState(false);
+  const [formErrors, setFormErrors] = useState<ErroresFormulario>({});
 
   // Toasts
   const [toast, setToast] = useState<{
@@ -133,6 +145,7 @@ export default function CategoriasPage() {
       descripcion: '',
       activo: true,
     });
+    setFormErrors({});
     setViewMode('form');
   };
 
@@ -144,6 +157,7 @@ export default function CategoriasPage() {
       descripcion: cat.descripcion || '',
       activo: cat.activo !== false,
     });
+    setFormErrors({});
     setViewMode('form');
   };
 
@@ -151,10 +165,12 @@ export default function CategoriasPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.nombre.trim()) {
-      showToast('error', 'El nombre de la categoría es obligatorio.');
-      return;
-    }
+    const errores = validarFormulario(formData, {
+      nombre: [obligatorio('El nombre de la categoría es obligatorio.'), longitud(3, 80)],
+      descripcion: [maxLongitud(255)],
+    });
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setSaving(true);
     try {
@@ -166,8 +182,9 @@ export default function CategoriasPage() {
             descripcion: formData.descripcion.trim(),
             activo: formData.activo,
           });
-        } catch {
-          // Fallback local
+        } catch (err) {
+          // Errores de validación del backend se muestran; otros usan fallback local
+          if (extraerErroresBackend(err)) throw err;
         }
 
         setCategorias((prev) =>
@@ -195,8 +212,9 @@ export default function CategoriasPage() {
         try {
           const res = await createCategoria(newCatDTO);
           if (res?.id) createdId = res.id;
-        } catch {
-          // Fallback local
+        } catch (err) {
+          // Errores de validación del backend se muestran; otros usan fallback local
+          if (extraerErroresBackend(err)) throw err;
         }
 
         const newCategory: Categoria = {
@@ -214,8 +232,14 @@ export default function CategoriasPage() {
       setViewMode('list');
       setEditingCategoria(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al guardar categoría';
-      showToast('error', msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err instanceof Error ? err.message : 'Error al guardar categoría',
+        {},
+        ['nombre', 'descripcion']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setSaving(false);
     }
@@ -399,7 +423,7 @@ export default function CategoriasPage() {
             {editingCategoria ? 'Editar Categoría' : 'Nueva Categoría'}
           </h2>
 
-          <form onSubmit={handleSave} className="space-y-5 max-w-2xl">
+          <form onSubmit={handleSave} noValidate className="space-y-5 max-w-2xl">
             {/* Nombre de la Categoría */}
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-slate-700">
@@ -409,10 +433,14 @@ export default function CategoriasPage() {
                 type="text"
                 required
                 value={formData.nombre}
-                onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
+                onChange={(e) => {
+                  setFormData({ ...formData, nombre: e.target.value });
+                  setFormErrors((prev) => sinError(prev, 'nombre'));
+                }}
                 placeholder="Ej: Cuidado Bucal"
-                className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-white rounded-xl border border-slate-200/90 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 outline-none transition-all"
+                className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 outline-none transition-all ${formErrors.nombre ? 'border-red-500' : 'border-slate-200/90'}`}
               />
+              {formErrors.nombre && <p className="text-xs text-red-600">{formErrors.nombre}</p>}
             </div>
 
             {/* Descripción */}
@@ -423,10 +451,14 @@ export default function CategoriasPage() {
               <textarea
                 rows={3}
                 value={formData.descripcion}
-                onChange={(e) => setFormData({ ...formData, descripcion: e.target.value })}
+                onChange={(e) => {
+                  setFormData({ ...formData, descripcion: e.target.value });
+                  setFormErrors((prev) => sinError(prev, 'descripcion'));
+                }}
                 placeholder="Ej: Productos para higiene y cuidado bucal diario"
-                className="w-full p-4 text-xs sm:text-sm text-slate-800 bg-white rounded-xl border border-slate-200/90 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 outline-none transition-all resize-none"
+                className={`w-full p-4 text-xs sm:text-sm text-slate-800 bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 outline-none transition-all resize-none ${formErrors.descripcion ? 'border-red-500' : 'border-slate-200/90'}`}
               />
+              {formErrors.descripcion && <p className="text-xs text-red-600">{formErrors.descripcion}</p>}
             </div>
 
             {/* Estado */}

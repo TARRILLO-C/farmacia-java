@@ -36,4 +36,8 @@ public interface LoteInventarioRepository extends JpaRepository<LoteInventario, 
 
     @Query("SELECT l FROM LoteInventario l JOIN FETCH l.producto WHERE l.activo = true AND l.stockActual > 0 ORDER BY l.fechaVencimiento ASC")
     List<LoteInventario> findAllDisponiblesFEFO();
+
+    /** Lotes activos cuya fecha de vencimiento ya pasó (los retira el job de mantenimiento). */
+    @Query("SELECT l FROM LoteInventario l JOIN FETCH l.producto WHERE l.activo = true AND l.fechaVencimiento < :hoy")
+    List<LoteInventario> findLotesVencidosActivos(@Param("hoy") LocalDate hoy);
 }

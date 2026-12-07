@@ -6,13 +6,14 @@ Lo que sigue abierto aparece en el Word **resaltado en amarillo** como `[PENDIEN
 
 | # | Sección | Qué falta | Quién |
 |---|---------|-----------|-------|
-| 1 | 3.6 Proceso 05 | La anulación de ventas está modelada (RF-10, BPMN), pero no implementada: el frontend llama a `PATCH /api/v1/ventas/{id}/anular` y ese endpoint no existe en el backend. | Equipo de desarrollo |
 | 2 | 12. CI | El workflow está en la rama `ci/github-actions`, no en `main`. Abrir y fusionar el PR, y corregir los 71 errores de lint para que ese paso pueda bloquear. | Equipo / dueño del repo |
-| 3 | 13. CD | Para implementar Vercel + Render faltan el Dockerfile del backend, permitir el dominio de Vercel en CORS (hoy solo `localhost`) y elegir un proveedor de MySQL (Render solo ofrece PostgreSQL). | Equipo |
+| 3 | 13. CD | Ya existen los Dockerfile (backend y frontend), `docker-compose.yml` y CORS configurable (`APP_CORS_ALLOWED_ORIGINS`). Falta elegir dónde se hospeda MySQL si se usa Render (solo ofrece PostgreSQL) o desplegar todo con Docker Compose en un VPS. | Equipo |
 | 4 | 14.1 README | La captura muestra el README publicado. Ya corregí Spring Boot 4 y el código de Danna en el archivo local; la captura cambiará cuando se suba. | Commit + push |
 
 ## Corregido en esta versión
 
+- **Proyecto final:** anulación de ventas implementada (`PATCH /api/v1/ventas/{id}/anular`, solo ADMIN, devuelve stock y descuenta de la caja). Ver `documentacion/proyecto-final/`.
+- **Proyecto final:** Dockerfile del backend y del frontend, `docker-compose.yml` y CORS por variable de entorno.
 - Facultad de Ingeniería; gerente del proyecto: Ronal James Llapapasca Montes; «Gonzales».
 - Organigrama rehecho: tres niveles, Asistente de Gerencia (staff) y Soporte de TI como asesoría externa.
 - Se quitó la sección «Evidencia del trabajo en la empresa».

@@ -21,6 +21,23 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  maxLongitud,
+  codigoProducto,
+  conMensaje,
+  numeroPositivo,
+  numeroNoNegativo,
+  numeroMaximo,
+  entero,
+  fechaFutura,
+  tieneErrores,
+  procesarErrorApi,
+} from '@/lib/validaciones';
+
+const CAMPOS_PRODUCTO = ['codigo', 'nombre', 'categoriaId', 'precio', 'precioCompra', 'stock', 'stockMinimo', 'fechaVencimiento', 'lote'];
 
 interface ProductoModalProps {
   isOpen: boolean;
@@ -123,42 +140,35 @@ export const ProductoModal: React.FC<ProductoModalProps> = ({
   }, [isOpen, productoToEdit, categorias]);
 
   const validate = (): boolean => {
-    const newErrors: Record<string, string> = {};
+    const newErrors = validarFormulario(
+      { codigo, nombre, descripcion, categoriaId, precio, precioCompra, stock, stockMinimo, fechaVencimiento, lote },
+      {
+        codigo: [obligatorio('El código de barras o SKU es obligatorio.'), longitud(2, 50), codigoProducto],
+        nombre: [obligatorio('El nombre del producto es obligatorio.'), longitud(2, 150)],
+        descripcion: [maxLongitud(500)],
+        categoriaId: [obligatorio('Debe seleccionar una categoría válida.')],
+        precio: [
+          obligatorio('El precio de venta es obligatorio.'),
+          conMensaje(numeroPositivo, 'El precio de venta debe ser mayor a 0.'),
+          numeroMaximo(99999.99),
+        ],
+        precioCompra: [conMensaje(numeroNoNegativo, 'El precio de compra no puede ser negativo.'), numeroMaximo(99999.99)],
+        stock: [entero, conMensaje(numeroNoNegativo, 'El stock no puede ser negativo.'), numeroMaximo(1000000)],
+        stockMinimo: [entero, conMensaje(numeroNoNegativo, 'El stock mínimo no puede ser negativo.'), numeroMaximo(100000)],
+        lote: [maxLongitud(50)],
+        fechaVencimiento: [fechaFutura],
+      }
+    );
 
-    if (!codigo.trim()) {
-      newErrors.codigo = 'El código de barras o SKU es obligatorio.';
-    } else if (codigo.trim().length < 3) {
-      newErrors.codigo = 'Debe tener al menos 3 caracteres.';
+    if (!newErrors.precio && !newErrors.precioCompra && precio !== '' && precioCompra !== '' && Number(precio) < Number(precioCompra)) {
+      newErrors.precio = 'El precio de venta no puede ser menor al precio de compra.';
     }
-
-    if (!nombre.trim()) {
-      newErrors.nombre = 'El nombre del producto es obligatorio.';
-    } else if (nombre.trim().length < 3) {
-      newErrors.nombre = 'Debe contener al menos 3 caracteres.';
-    }
-
-    if (!categoriaId || Number(categoriaId) <= 0) {
-      newErrors.categoriaId = 'Debe seleccionar una categoría válida.';
-    }
-
-    if (precio === '' || Number(precio) <= 0) {
-      newErrors.precio = 'El precio de venta debe ser mayor a 0.';
-    }
-
-    if (precioCompra !== '' && Number(precioCompra) < 0) {
-      newErrors.precioCompra = 'El precio de compra no puede ser negativo.';
-    }
-
-    if (stock === '' || Number(stock) < 0) {
-      newErrors.stock = 'El stock disponible debe ser 0 o superior.';
-    }
-
-    if (stockMinimo !== '' && Number(stockMinimo) < 0) {
-      newErrors.stockMinimo = 'El stock mínimo no puede ser negativo.';
+    if (newErrors.descripcion) {
+      newErrors.general = `Descripción: ${newErrors.descripcion}`;
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return !tieneErrores(newErrors);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -197,10 +207,13 @@ export const ProductoModal: React.FC<ProductoModalProps> = ({
       onSubmitSuccess();
       onClose();
     } catch (err: unknown) {
-      const errorMsg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        'Ocurrió un error al procesar la solicitud. Verifique los datos ingresados.';
-      setErrors({ general: errorMsg });
+      const { campos, general } = procesarErrorApi(
+        err,
+        'Ocurrió un error al procesar la solicitud. Verifique los datos ingresados.',
+        { codigoBarras: 'codigo', sku: 'codigo', precioVenta: 'precio', fechaCaducidad: 'fechaVencimiento' },
+        CAMPOS_PRODUCTO
+      );
+      setErrors({ ...campos, general });
     } finally {
       setIsSubmitting(false);
     }
@@ -342,8 +355,9 @@ export const ProductoModal: React.FC<ProductoModalProps> = ({
                 placeholder="Ej. LT-2025-08A"
                 value={lote}
                 onChange={(e) => setLote(e.target.value)}
-                className="h-9 text-xs rounded-xl font-mono"
+                className={`h-9 text-xs rounded-xl font-mono ${errors.lote ? 'border-rose-400' : ''}`}
               />
+              {errors.lote && <p className="text-[11px] text-rose-500">{errors.lote}</p>}
             </div>
           </div>
 
@@ -362,7 +376,7 @@ export const ProductoModal: React.FC<ProductoModalProps> = ({
                 placeholder="0.00"
                 value={precioCompra}
                 onChange={(e) => setPrecioCompra(e.target.value ? parseFloat(e.target.value) : '')}
-                className="h-9 text-xs rounded-xl font-semibold text-slate-700 bg-white"
+                className={`h-9 text-xs rounded-xl font-semibold text-slate-700 bg-white ${errors.precioCompra ? 'border-rose-400' : ''}`}
               />
               {errors.precioCompra && <p className="text-[11px] text-rose-500">{errors.precioCompra}</p>}
             </div>
@@ -416,8 +430,9 @@ export const ProductoModal: React.FC<ProductoModalProps> = ({
                 min="0"
                 value={stockMinimo}
                 onChange={(e) => setStockMinimo(e.target.value !== '' ? parseInt(e.target.value) : '')}
-                className="h-9 text-xs rounded-xl"
+                className={`h-9 text-xs rounded-xl ${errors.stockMinimo ? 'border-rose-400' : ''}`}
               />
+              {errors.stockMinimo && <p className="text-[11px] text-rose-500">{errors.stockMinimo}</p>}
             </div>
 
             <div className="space-y-1.5">
@@ -430,8 +445,9 @@ export const ProductoModal: React.FC<ProductoModalProps> = ({
                 type="date"
                 value={fechaVencimiento}
                 onChange={(e) => setFechaVencimiento(e.target.value)}
-                className="h-9 text-xs rounded-xl"
+                className={`h-9 text-xs rounded-xl ${errors.fechaVencimiento ? 'border-rose-400' : ''}`}
               />
+              {errors.fechaVencimiento && <p className="text-[11px] text-rose-500">{errors.fechaVencimiento}</p>}
             </div>
           </div>
 

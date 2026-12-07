@@ -31,3 +31,9 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Secretos y datos locales (no versionar) ###
+.env
+.env.properties
+logs/
+backups/

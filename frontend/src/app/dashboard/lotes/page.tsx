@@ -48,6 +48,22 @@ import { AppDrawer } from '@/components/common/AppDrawer';
 import { LoteInventario, Producto, CreateLoteDTO, AjusteStockDTO } from '@/types';
 import { getLotes, createLote, ajustarStockLote, deleteLote } from '@/services/loteService';
 import { getProductos } from '@/services/productoService';
+import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  maxLongitud,
+  fechaFutura,
+  entero,
+  enteroEnRango,
+  numeroNoNegativo,
+  numeroMaximo,
+  conMensaje,
+  tieneErrores,
+  sinError,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
 
 export default function LotesPage() {
   const [lotes, setLotes] = React.useState<LoteInventario[]>([]);
@@ -64,6 +80,7 @@ export default function LotesPage() {
   const [newVencimiento, setNewVencimiento] = React.useState('');
   const [newStock, setNewStock] = React.useState<number>(50);
   const [newPrecio, setNewPrecio] = React.useState<number>(5.0);
+  const [newErrors, setNewErrors] = React.useState<ErroresFormulario>({});
 
   // Drawer ajuste de stock
   const [adjustLote, setAdjustLote] = React.useState<LoteInventario | null>(null);
@@ -71,6 +88,7 @@ export default function LotesPage() {
   const [adjustTipo, setAdjustTipo] = React.useState<'ENTRADA' | 'SALIDA' | 'AJUSTE'>('ENTRADA');
   const [adjustCantidad, setAdjustCantidad] = React.useState<number>(10);
   const [adjustMotivo, setAdjustMotivo] = React.useState('');
+  const [adjustErrors, setAdjustErrors] = React.useState<ErroresFormulario>({});
 
   // Delete dialog
   const [loteToDelete, setLoteToDelete] = React.useState<LoteInventario | null>(null);
@@ -113,15 +131,29 @@ export default function LotesPage() {
     setNewVencimiento(nextYear.toISOString().split('T')[0]);
     setNewStock(50);
     setNewPrecio(5.0);
+    setNewErrors({});
     setIsNewDrawerOpen(true);
   };
 
   const handleCreateLote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProductoId || !newCodigoLote.trim() || !newVencimiento) {
-      showToast('error', 'Todos los campos son obligatorios.');
-      return;
-    }
+    const errores = validarFormulario(
+      { productoId: newProductoId, codigoLote: newCodigoLote, fechaVencimiento: newVencimiento, stockActual: newStock, precioCompra: newPrecio },
+      {
+        productoId: [obligatorio('Debe seleccionar un fármaco.')],
+        codigoLote: [obligatorio('El código del lote es obligatorio.'), longitud(1, 50)],
+        fechaVencimiento: [obligatorio('La fecha de vencimiento es obligatoria.'), fechaFutura],
+        stockActual: [
+          obligatorio('El stock inicial es obligatorio.'),
+          entero,
+          conMensaje(numeroNoNegativo, 'El stock no puede ser negativo.'),
+          numeroMaximo(1000000),
+        ],
+        precioCompra: [conMensaje(numeroNoNegativo, 'El precio de compra no puede ser negativo.'), numeroMaximo(99999.99)],
+      }
+    );
+    setNewErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setIsSubmittingNew(true);
     const payload: CreateLoteDTO = {
@@ -139,8 +171,15 @@ export default function LotesPage() {
       showToast('success', `Lote "${newCodigoLote}" creado exitosamente.`);
       setIsNewDrawerOpen(false);
       loadData();
-    } catch (error: any) {
-      showToast('error', error.response?.data?.message || 'Error al crear el lote.');
+    } catch (error: unknown) {
+      const { campos, general } = procesarErrorApi(
+        error,
+        'Error al crear el lote.',
+        {},
+        ['productoId', 'codigoLote', 'fechaVencimiento', 'stockActual', 'precioCompra']
+      );
+      setNewErrors(campos);
+      showToast('error', general);
     } finally {
       setIsSubmittingNew(false);
     }
@@ -151,15 +190,27 @@ export default function LotesPage() {
     setAdjustTipo('ENTRADA');
     setAdjustCantidad(10);
     setAdjustMotivo('Ajuste de inventario físico');
+    setAdjustErrors({});
   };
 
   const handleApplyAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustLote) return;
-    if (adjustCantidad <= 0) {
-      showToast('error', 'La cantidad debe ser mayor a cero.');
-      return;
+    const errores = validarFormulario(
+      { cantidad: adjustCantidad, motivo: adjustMotivo },
+      {
+        cantidad: [
+          obligatorio('La cantidad es obligatoria.'),
+          adjustTipo === 'AJUSTE' ? enteroEnRango(0, 1000000) : enteroEnRango(1, 1000000),
+        ],
+        motivo: [maxLongitud(255)],
+      }
+    );
+    if (!errores.cantidad && adjustTipo === 'SALIDA' && adjustCantidad > (adjustLote.stockActual ?? 0)) {
+      errores.cantidad = `No puede retirar más del stock actual (${adjustLote.stockActual ?? 0} u.).`;
     }
+    setAdjustErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setIsSubmittingAdjust(true);
     const payload: AjusteStockDTO = {
@@ -173,8 +224,10 @@ export default function LotesPage() {
       showToast('success', `Stock del lote "${adjustLote.codigoLote}" ajustado correctamente.`);
       setAdjustLote(null);
       loadData();
-    } catch (error: any) {
-      showToast('error', error.response?.data?.message || 'Error al ajustar el stock.');
+    } catch (error: unknown) {
+      const { campos, general } = procesarErrorApi(error, 'Error al ajustar el stock.', {}, ['cantidad', 'motivo']);
+      setAdjustErrors(campos);
+      showToast('error', general);
     } finally {
       setIsSubmittingAdjust(false);
     }
@@ -608,8 +661,11 @@ export default function LotesPage() {
             <select
               id="producto"
               value={newProductoId}
-              onChange={(e) => setNewProductoId(Number(e.target.value))}
-              className="flex h-9 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-[#319795]/20 focus:border-[#319795]"
+              onChange={(e) => {
+                setNewProductoId(e.target.value ? Number(e.target.value) : '');
+                setNewErrors((prev) => sinError(prev, 'productoId'));
+              }}
+              className={`flex h-9 w-full rounded-xl border bg-white px-3 py-1.5 text-xs text-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-[#319795]/20 focus:border-[#319795] ${newErrors.productoId ? 'border-red-500' : 'border-slate-200'}`}
               required
             >
               <option value="">Seleccione un fármaco...</option>
@@ -619,6 +675,7 @@ export default function LotesPage() {
                 </option>
               ))}
             </select>
+            {newErrors.productoId && <p className="text-xs text-red-600">{newErrors.productoId}</p>}
           </div>
 
           {/* Código de Lote */}
@@ -629,11 +686,15 @@ export default function LotesPage() {
             <Input
               id="codigoLote"
               value={newCodigoLote}
-              onChange={(e) => setNewCodigoLote(e.target.value.toUpperCase())}
+              onChange={(e) => {
+                setNewCodigoLote(e.target.value.toUpperCase());
+                setNewErrors((prev) => sinError(prev, 'codigoLote'));
+              }}
               placeholder="Ej: LOT-2026-99"
-              className="font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+              className={`font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${newErrors.codigoLote ? 'border-red-500' : ''}`}
               required
             />
+            {newErrors.codigoLote && <p className="text-xs text-red-600">{newErrors.codigoLote}</p>}
           </div>
 
           {/* Fecha Vencimiento */}
@@ -645,10 +706,14 @@ export default function LotesPage() {
               id="vencimiento"
               type="date"
               value={newVencimiento}
-              onChange={(e) => setNewVencimiento(e.target.value)}
-              className="text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+              onChange={(e) => {
+                setNewVencimiento(e.target.value);
+                setNewErrors((prev) => sinError(prev, 'fechaVencimiento'));
+              }}
+              className={`text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${newErrors.fechaVencimiento ? 'border-red-500' : ''}`}
               required
             />
+            {newErrors.fechaVencimiento && <p className="text-xs text-red-600">{newErrors.fechaVencimiento}</p>}
           </div>
 
           {/* Stock y Precio */}
@@ -660,12 +725,16 @@ export default function LotesPage() {
               <Input
                 id="stock"
                 type="number"
-                min={1}
+                min={0}
                 value={newStock}
-                onChange={(e) => setNewStock(Number(e.target.value))}
-                className="font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+                onChange={(e) => {
+                  setNewStock(Number(e.target.value));
+                  setNewErrors((prev) => sinError(prev, 'stockActual'));
+                }}
+                className={`font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${newErrors.stockActual ? 'border-red-500' : ''}`}
                 required
               />
+              {newErrors.stockActual && <p className="text-xs text-red-600">{newErrors.stockActual}</p>}
             </div>
 
             <div className="space-y-1.5">
@@ -678,10 +747,14 @@ export default function LotesPage() {
                 step="0.01"
                 min={0}
                 value={newPrecio}
-                onChange={(e) => setNewPrecio(Number(e.target.value))}
-                className="font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+                onChange={(e) => {
+                  setNewPrecio(Number(e.target.value));
+                  setNewErrors((prev) => sinError(prev, 'precioCompra'));
+                }}
+                className={`font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${newErrors.precioCompra ? 'border-red-500' : ''}`}
                 required
               />
+              {newErrors.precioCompra && <p className="text-xs text-red-600">{newErrors.precioCompra}</p>}
             </div>
           </div>
         </div>
@@ -764,10 +837,14 @@ export default function LotesPage() {
                 type="number"
                 min={0}
                 value={adjustCantidad}
-                onChange={(e) => setAdjustCantidad(Number(e.target.value))}
-                className="font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+                onChange={(e) => {
+                  setAdjustCantidad(Number(e.target.value));
+                  setAdjustErrors((prev) => sinError(prev, 'cantidad'));
+                }}
+                className={`font-mono text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${adjustErrors.cantidad ? 'border-red-500' : ''}`}
                 required
               />
+              {adjustErrors.cantidad && <p className="text-xs text-red-600">{adjustErrors.cantidad}</p>}
             </div>
 
             {/* Motivo */}
@@ -778,10 +855,14 @@ export default function LotesPage() {
               <Input
                 id="adjustMotivo"
                 value={adjustMotivo}
-                onChange={(e) => setAdjustMotivo(e.target.value)}
+                onChange={(e) => {
+                  setAdjustMotivo(e.target.value);
+                  setAdjustErrors((prev) => sinError(prev, 'motivo'));
+                }}
                 placeholder="Ej: Merma, rotura, donación o corrección de conteo..."
-                className="text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795]"
+                className={`text-xs h-9 rounded-xl border-slate-200 focus-visible:ring-[#319795]/20 focus-visible:border-[#319795] ${adjustErrors.motivo ? 'border-red-500' : ''}`}
               />
+              {adjustErrors.motivo && <p className="text-xs text-red-600">{adjustErrors.motivo}</p>}
             </div>
           </div>
         )}

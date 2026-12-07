@@ -19,6 +19,26 @@ import {
 } from '@/services/clienteService';
 import { consultarDni } from '@/services/consultaService';
 import {
+  validarFormulario,
+  obligatorio,
+  maxLongitud,
+  dni as validarDni,
+  email as validarEmail,
+  telefono as validarTelefono,
+  tieneErrores,
+  sinError,
+  extraerErroresBackend,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
+
+const CAMPOS_CLIENTE = ['dni', 'nombre', 'apellido', 'email', 'telefono', 'direccion'];
+const ALIAS_CLIENTE: Record<string, string> = {
+  numeroDocumento: 'dni',
+  documentoIdentidad: 'dni',
+  nombreCompleto: 'nombre',
+};
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -99,6 +119,7 @@ export default function ClientesPage() {
   const [direccion, setDireccion] = useState('');
   const [searchingDni, setSearchingDni] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [formErrors, setFormErrors] = useState<ErroresFormulario>({});
 
   // Eliminación
   const [clienteToDelete, setClienteToDelete] = useState<Cliente | null>(null);
@@ -181,6 +202,7 @@ export default function ClientesPage() {
     setEmail('');
     setTelefono('');
     setDireccion('');
+    setFormErrors({});
     setViewMode('form');
   };
 
@@ -193,6 +215,7 @@ export default function ClientesPage() {
     setEmail(c.email || '');
     setTelefono(c.telefono || '');
     setDireccion(c.direccion || '');
+    setFormErrors({});
     setViewMode('form');
   };
 
@@ -251,10 +274,22 @@ export default function ClientesPage() {
   // Guardar Cliente (Crear o Actualizar)
   const handleGuardar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nombre.trim()) {
-      showToast('error', 'El nombre del cliente es obligatorio.');
-      return;
+    const errores = validarFormulario(
+      { dni, nombre, apellido, email, telefono, direccion },
+      {
+        dni: [obligatorio('El número de documento es obligatorio.'), validarDni],
+        nombre: [obligatorio('El nombre del cliente es obligatorio.'), maxLongitud(100)],
+        apellido: [maxLongitud(100)],
+        email: [validarEmail],
+        telefono: [validarTelefono],
+        direccion: [maxLongitud(255)],
+      }
+    );
+    if (!errores.nombre && !errores.apellido && `${nombre.trim()} ${apellido.trim()}`.trim().length > 150) {
+      errores.nombre = 'El nombre completo (nombre y apellido) no puede exceder los 150 caracteres.';
     }
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
 
     setSaving(true);
     const nombreCompleto = apellido.trim()
@@ -286,8 +321,9 @@ export default function ClientesPage() {
         };
         try {
           await createCliente(createData);
-        } catch {
-          // Si el backend no responde, continuamos localmente
+        } catch (err) {
+          // Errores de validación del backend se muestran; si no responde, continuamos localmente
+          if (extraerErroresBackend(err)) throw err;
         }
       }
 
@@ -329,8 +365,14 @@ export default function ClientesPage() {
 
       setViewMode('list');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al guardar cliente';
-      showToast('error', msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err instanceof Error ? err.message : 'Error al guardar cliente',
+        ALIAS_CLIENTE,
+        CAMPOS_CLIENTE
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setSaving(false);
     }
@@ -532,7 +574,7 @@ export default function ClientesPage() {
             </button>
           </div>
 
-          <form onSubmit={handleGuardar} className="space-y-6">
+          <form onSubmit={handleGuardar} noValidate className="space-y-6">
             {/* ─── SECCIÓN DNI + BOTÓN BUSCAR ─── */}
             <div className="space-y-1.5">
               <label
@@ -547,9 +589,9 @@ export default function ClientesPage() {
                   type="text"
                   maxLength={8}
                   value={dni}
-                  onChange={(e) => setDni(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) => { setDni(e.target.value.replace(/\D/g, '')); setFormErrors((prev) => sinError(prev, 'dni')); }}
                   placeholder="Ingrese DNI"
-                  className="flex-1 h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#00b0ff] focus:ring-4 focus:ring-sky-100 transition-all outline-none placeholder:text-slate-400"
+                  className={`flex-1 h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#00b0ff] focus:ring-4 focus:ring-sky-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.dni ? 'border-red-500' : 'border-slate-200/80'}`}
                 />
                 <button
                   type="button"
@@ -565,6 +607,7 @@ export default function ClientesPage() {
                   <span>BUSCAR</span>
                 </button>
               </div>
+              {formErrors.dni && <p className="text-xs text-red-600">{formErrors.dni}</p>}
               <p className="text-[11px] text-slate-400 mt-1">
                 Ingrese el DNI y presione Buscar para autocompletar los datos
               </p>
@@ -584,10 +627,11 @@ export default function ClientesPage() {
                   type="text"
                   required
                   value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
+                  onChange={(e) => { setNombre(e.target.value); setFormErrors((prev) => sinError(prev, 'nombre')); }}
                   placeholder="Nombre del cliente"
-                  className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                  className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.nombre ? 'border-red-500' : 'border-slate-200/80'}`}
                 />
+                {formErrors.nombre && <p className="text-xs text-red-600">{formErrors.nombre}</p>}
               </div>
 
               <div className="space-y-1.5">
@@ -601,10 +645,11 @@ export default function ClientesPage() {
                   id="apellidoInput"
                   type="text"
                   value={apellido}
-                  onChange={(e) => setApellido(e.target.value)}
+                  onChange={(e) => { setApellido(e.target.value); setFormErrors((prev) => sinError(prev, 'apellido')); }}
                   placeholder="Apellido del cliente"
-                  className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                  className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.apellido ? 'border-red-500' : 'border-slate-200/80'}`}
                 />
+                {formErrors.apellido && <p className="text-xs text-red-600">{formErrors.apellido}</p>}
               </div>
             </div>
 
@@ -620,10 +665,11 @@ export default function ClientesPage() {
                 id="emailInput"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setFormErrors((prev) => sinError(prev, 'email')); }}
                 placeholder="correo@ejemplo.com"
-                className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.email ? 'border-red-500' : 'border-slate-200/80'}`}
               />
+                {formErrors.email && <p className="text-xs text-red-600">{formErrors.email}</p>}
             </div>
 
             {/* ─── FILA: TELÉFONO ─── */}
@@ -638,10 +684,11 @@ export default function ClientesPage() {
                 id="telefonoInput"
                 type="tel"
                 value={telefono}
-                onChange={(e) => setTelefono(e.target.value)}
+                onChange={(e) => { setTelefono(e.target.value); setFormErrors((prev) => sinError(prev, 'telefono')); }}
                 placeholder="Número de teléfono"
-                className="w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400"
+                className={`w-full h-11 px-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 ${formErrors.telefono ? 'border-red-500' : 'border-slate-200/80'}`}
               />
+                {formErrors.telefono && <p className="text-xs text-red-600">{formErrors.telefono}</p>}
             </div>
 
             {/* ─── FILA: DIRECCIÓN ─── */}
@@ -656,10 +703,11 @@ export default function ClientesPage() {
                 id="direccionInput"
                 rows={3}
                 value={direccion}
-                onChange={(e) => setDireccion(e.target.value)}
+                onChange={(e) => { setDireccion(e.target.value); setFormErrors((prev) => sinError(prev, 'direccion')); }}
                 placeholder="Dirección del cliente"
-                className="w-full p-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border border-slate-200/80 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 resize-none"
+                className={`w-full p-4 text-xs sm:text-sm text-slate-800 bg-slate-50/80 hover:bg-slate-50 focus:bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 transition-all outline-none placeholder:text-slate-400 resize-none ${formErrors.direccion ? 'border-red-500' : 'border-slate-200/80'}`}
               />
+                {formErrors.direccion && <p className="text-xs text-red-600">{formErrors.direccion}</p>}
             </div>
 
             {/* ─── BOTÓN GUARDAR Y CANCELAR ─── */}

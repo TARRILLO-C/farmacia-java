@@ -8,7 +8,10 @@ import com.sg.farmacia.exception.ResourceNotFoundException;
 import com.sg.farmacia.model.Usuario;
 import com.sg.farmacia.repository.UsuarioRepository;
 import com.sg.farmacia.security.JwtTokenProvider;
+import com.sg.farmacia.security.LoginAttemptService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.security.core.AuthenticationException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -27,14 +30,28 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
     private final UsuarioRepository usuarioRepository;
+    private final LoginAttemptService loginAttemptService;
 
     @PostMapping("/login")
-    public ResponseEntity<ApiResponse<AuthResponseDTO>> login(@Valid @RequestBody LoginRequestDTO dto) {
-        log.info("Intento de inicio de sesión para el usuario: {}", dto.getUsername());
+    public ResponseEntity<ApiResponse<AuthResponseDTO>> login(@Valid @RequestBody LoginRequestDTO dto,
+                                                              HttpServletRequest request) {
+        String ip = request.getRemoteAddr();
+        log.info("Intento de inicio de sesión para el usuario: {} desde {}", dto.getUsername(), ip);
 
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(dto.getUsername(), dto.getPassword())
-        );
+        // Anti fuerza bruta: rechaza (429) si el usuario o la IP están bloqueados temporalmente
+        loginAttemptService.verificarNoBloqueado(dto.getUsername(), ip);
+
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(dto.getUsername(), dto.getPassword())
+            );
+        } catch (AuthenticationException ex) {
+            loginAttemptService.registrarFallo(dto.getUsername(), ip);
+            log.warn("SEGURIDAD: login fallido para '{}' desde {}", dto.getUsername(), ip);
+            throw ex;
+        }
+        loginAttemptService.registrarExito(dto.getUsername(), ip);
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
 

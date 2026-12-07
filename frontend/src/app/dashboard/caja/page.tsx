@@ -39,6 +39,21 @@ import {
   getHistorialCajas,
 } from '@/services/cajaService';
 import {
+  validarFormulario,
+  obligatorio,
+  longitud,
+  maxLongitud,
+  numeroNoNegativo,
+  numeroPositivo,
+  numeroMaximo,
+  conMensaje,
+  patron,
+  tieneErrores,
+  sinError,
+  procesarErrorApi,
+  type ErroresFormulario,
+} from '@/lib/validaciones';
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -80,6 +95,7 @@ export default function CajaPage() {
   const [filtroFechaFin, setFiltroFechaFin] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+  const [formErrors, setFormErrors] = useState<ErroresFormulario>({});
 
   // Toasts
   const [toast, setToast] = useState<{
@@ -119,11 +135,20 @@ export default function CajaPage() {
   // Manejar Apertura de Caja
   const handleAperturaSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errores = validarFormulario(
+      { montoInicial: montoInicialInput, observaciones: obsAperturaInput },
+      {
+        montoInicial: [
+          obligatorio('El monto inicial de apertura es obligatorio.'),
+          conMensaje(numeroNoNegativo, 'El monto inicial no puede ser negativo.'),
+          numeroMaximo(1000000),
+        ],
+        observaciones: [maxLongitud(255)],
+      }
+    );
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
     const inicial = parseFloat(montoInicialInput);
-    if (isNaN(inicial) || inicial < 0) {
-      showToast('error', 'Ingrese un monto inicial válido.');
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -137,8 +162,14 @@ export default function CajaPage() {
       showToast('success', `¡Caja abierta exitosamente con S/ ${inicial.toFixed(2)}!`);
       fetchData();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al abrir caja';
-      showToast('error', msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err instanceof Error ? err.message : 'Error al abrir caja',
+        {},
+        ['montoInicial', 'observaciones']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setSubmitting(false);
     }
@@ -149,11 +180,20 @@ export default function CajaPage() {
     e.preventDefault();
     if (!activeCaja) return;
 
+    const errores = validarFormulario(
+      { montoCierre: montoCierreRealInput, observaciones: obsCierreInput },
+      {
+        montoCierre: [
+          obligatorio('Ingrese el monto real en efectivo contado.'),
+          conMensaje(numeroNoNegativo, 'El monto de cierre no puede ser negativo.'),
+          numeroMaximo(1000000),
+        ],
+        observaciones: [maxLongitud(255)],
+      }
+    );
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
     const real = parseFloat(montoCierreRealInput);
-    if (isNaN(real) || real < 0) {
-      showToast('error', 'Ingrese el monto real en efectivo contado.');
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -169,8 +209,14 @@ export default function CajaPage() {
       showToast('success', '¡Caja cerrada y arqueo completado!');
       fetchData();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al cerrar caja';
-      showToast('error', msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err instanceof Error ? err.message : 'Error al cerrar caja',
+        {},
+        ['montoCierre', 'observaciones']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setSubmitting(false);
     }
@@ -181,15 +227,24 @@ export default function CajaPage() {
     e.preventDefault();
     if (!activeCaja) return;
 
+    const errores = validarFormulario(
+      { tipo: movTipo, concepto: movConcepto, monto: movMonto },
+      {
+        tipo: [
+          obligatorio('El tipo de movimiento es obligatorio.'),
+          patron(/^(INGRESO|EGRESO)$/, 'El tipo debe ser INGRESO o EGRESO.'),
+        ],
+        concepto: [obligatorio('Ingrese el concepto o motivo del movimiento.'), longitud(3, 255)],
+        monto: [
+          obligatorio('El monto es obligatorio.'),
+          conMensaje(numeroPositivo, 'El monto debe ser mayor a cero.'),
+          numeroMaximo(1000000),
+        ],
+      }
+    );
+    setFormErrors(errores);
+    if (tieneErrores(errores)) return;
     const montoVal = parseFloat(movMonto);
-    if (!movConcepto.trim()) {
-      showToast('error', 'Ingrese el concepto o motivo del movimiento.');
-      return;
-    }
-    if (isNaN(montoVal) || montoVal <= 0) {
-      showToast('error', 'Ingrese un monto mayor a cero.');
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -205,8 +260,14 @@ export default function CajaPage() {
       showToast('success', `${movTipo === 'INGRESO' ? 'Ingreso' : 'Egreso'} registrado con éxito.`);
       fetchData();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al registrar movimiento';
-      showToast('error', msg);
+      const { campos, general } = procesarErrorApi(
+        err,
+        err instanceof Error ? err.message : 'Error al registrar movimiento',
+        {},
+        ['tipo', 'concepto', 'monto']
+      );
+      setFormErrors(campos);
+      showToast('error', general);
     } finally {
       setSubmitting(false);
     }
@@ -699,7 +760,13 @@ export default function CajaPage() {
       )}
 
       {/* ─── MODAL 1: APERTURA DE CAJA ─── */}
-      <Dialog open={isAperturaModalOpen} onOpenChange={setIsAperturaModalOpen}>
+      <Dialog
+        open={isAperturaModalOpen}
+        onOpenChange={(open) => {
+          setIsAperturaModalOpen(open);
+          setFormErrors({});
+        }}
+      >
         <DialogContent className="max-w-md bg-white rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
@@ -708,7 +775,7 @@ export default function CajaPage() {
             </DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleAperturaSubmit} className="space-y-4 pt-2">
+          <form onSubmit={handleAperturaSubmit} noValidate className="space-y-4 pt-2">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 Monto Inicial en Efectivo (Sencillo de Caja)
@@ -723,11 +790,15 @@ export default function CajaPage() {
                   step="0.10"
                   required
                   value={montoInicialInput}
-                  onChange={(e) => setMontoInicialInput(e.target.value)}
+                  onChange={(e) => {
+                    setMontoInicialInput(e.target.value);
+                    setFormErrors((prev) => sinError(prev, 'montoInicial'));
+                  }}
                   placeholder="100.00"
-                  className="w-full h-11 pl-10 pr-4 text-sm font-bold text-slate-800 bg-white rounded-xl border border-slate-200 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 outline-none"
+                  className={`w-full h-11 pl-10 pr-4 text-sm font-bold text-slate-800 bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 outline-none ${formErrors.montoInicial ? 'border-red-500' : 'border-slate-200'}`}
                 />
               </div>
+              {formErrors.montoInicial && <p className="text-xs text-red-600 mt-1">{formErrors.montoInicial}</p>}
             </div>
 
             <div>
@@ -737,10 +808,14 @@ export default function CajaPage() {
               <textarea
                 rows={2}
                 value={obsAperturaInput}
-                onChange={(e) => setObsAperturaInput(e.target.value)}
+                onChange={(e) => {
+                  setObsAperturaInput(e.target.value);
+                  setFormErrors((prev) => sinError(prev, 'observaciones'));
+                }}
                 placeholder="Ej: Turno mañana, caja asignada a mostrador principal."
-                className="w-full p-3 text-xs text-slate-800 bg-white rounded-xl border border-slate-200 focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 outline-none resize-none"
+                className={`w-full p-3 text-xs text-slate-800 bg-white rounded-xl border focus:border-[#d946ef] focus:ring-4 focus:ring-fuchsia-100 outline-none resize-none ${formErrors.observaciones ? 'border-red-500' : 'border-slate-200'}`}
               />
+              {formErrors.observaciones && <p className="text-xs text-red-600 mt-1">{formErrors.observaciones}</p>}
             </div>
 
             <div className="pt-2 flex items-center justify-end gap-2">
@@ -764,7 +839,13 @@ export default function CajaPage() {
       </Dialog>
 
       {/* ─── MODAL 2: REGISTRO DE MOVIMIENTO MANUAL ─── */}
-      <Dialog open={isMovimientoModalOpen} onOpenChange={setIsMovimientoModalOpen}>
+      <Dialog
+        open={isMovimientoModalOpen}
+        onOpenChange={(open) => {
+          setIsMovimientoModalOpen(open);
+          setFormErrors({});
+        }}
+      >
         <DialogContent className="max-w-md bg-white rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
@@ -773,7 +854,7 @@ export default function CajaPage() {
             </DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleMovimientoSubmit} className="space-y-4 pt-2">
+          <form onSubmit={handleMovimientoSubmit} noValidate className="space-y-4 pt-2">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 Tipo de Movimiento
@@ -812,10 +893,14 @@ export default function CajaPage() {
                 type="text"
                 required
                 value={movConcepto}
-                onChange={(e) => setMovConcepto(e.target.value)}
+                onChange={(e) => {
+                  setMovConcepto(e.target.value);
+                  setFormErrors((prev) => sinError(prev, 'concepto'));
+                }}
                 placeholder="Ej: Pago de delivery de pedidos urgentes"
-                className="w-full h-10 px-3.5 text-xs text-slate-800 bg-white rounded-xl border border-slate-200 outline-none focus:border-[#d946ef]"
+                className={`w-full h-10 px-3.5 text-xs text-slate-800 bg-white rounded-xl border outline-none focus:border-[#d946ef] ${formErrors.concepto ? 'border-red-500' : 'border-slate-200'}`}
               />
+              {formErrors.concepto && <p className="text-xs text-red-600 mt-1">{formErrors.concepto}</p>}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -827,10 +912,14 @@ export default function CajaPage() {
                   step="0.10"
                   required
                   value={movMonto}
-                  onChange={(e) => setMovMonto(e.target.value)}
+                  onChange={(e) => {
+                    setMovMonto(e.target.value);
+                    setFormErrors((prev) => sinError(prev, 'monto'));
+                  }}
                   placeholder="25.00"
-                  className="w-full h-10 px-3.5 text-xs text-slate-800 bg-white rounded-xl border border-slate-200 outline-none focus:border-[#d946ef]"
+                  className={`w-full h-10 px-3.5 text-xs text-slate-800 bg-white rounded-xl border outline-none focus:border-[#d946ef] ${formErrors.monto ? 'border-red-500' : 'border-slate-200'}`}
                 />
+                {formErrors.monto && <p className="text-xs text-red-600 mt-1">{formErrors.monto}</p>}
               </div>
 
               <div>
@@ -869,7 +958,13 @@ export default function CajaPage() {
       </Dialog>
 
       {/* ─── MODAL 3: CIERRE DE CAJA Y ARQUEO ─── */}
-      <Dialog open={isCierreModalOpen} onOpenChange={setIsCierreModalOpen}>
+      <Dialog
+        open={isCierreModalOpen}
+        onOpenChange={(open) => {
+          setIsCierreModalOpen(open);
+          setFormErrors({});
+        }}
+      >
         <DialogContent className="max-w-lg bg-white rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
@@ -879,7 +974,7 @@ export default function CajaPage() {
           </DialogHeader>
 
           {activeCaja && (
-            <form onSubmit={handleCierreSubmit} className="space-y-4 pt-2">
+            <form onSubmit={handleCierreSubmit} noValidate className="space-y-4 pt-2">
               {/* Resumen del Sistema */}
               <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-2 text-xs">
                 <div className="flex justify-between text-slate-500">
@@ -929,11 +1024,15 @@ export default function CajaPage() {
                     step="0.10"
                     required
                     value={montoCierreRealInput}
-                    onChange={(e) => setMontoCierreRealInput(e.target.value)}
+                    onChange={(e) => {
+                      setMontoCierreRealInput(e.target.value);
+                      setFormErrors((prev) => sinError(prev, 'montoCierre'));
+                    }}
                     placeholder="0.00"
-                    className="w-full h-11 pl-10 pr-4 text-base font-bold text-slate-800 bg-white rounded-xl border border-slate-200 outline-none focus:border-[#d946ef]"
+                    className={`w-full h-11 pl-10 pr-4 text-base font-bold text-slate-800 bg-white rounded-xl border outline-none focus:border-[#d946ef] ${formErrors.montoCierre ? 'border-red-500' : 'border-slate-200'}`}
                   />
                 </div>
+                {formErrors.montoCierre && <p className="text-xs text-red-600 mt-1">{formErrors.montoCierre}</p>}
               </div>
 
               {/* Resultado del Descuadre / Diferencia */}
@@ -963,10 +1062,14 @@ export default function CajaPage() {
                 <textarea
                   rows={2}
                   value={obsCierreInput}
-                  onChange={(e) => setObsCierreInput(e.target.value)}
+                  onChange={(e) => {
+                    setObsCierreInput(e.target.value);
+                    setFormErrors((prev) => sinError(prev, 'observaciones'));
+                  }}
                   placeholder="Ej: Turno cerrado conforme sin incidencias."
-                  className="w-full p-3 text-xs text-slate-800 bg-white rounded-xl border border-slate-200 outline-none focus:border-[#d946ef] resize-none"
+                  className={`w-full p-3 text-xs text-slate-800 bg-white rounded-xl border outline-none focus:border-[#d946ef] resize-none ${formErrors.observaciones ? 'border-red-500' : 'border-slate-200'}`}
                 />
+                {formErrors.observaciones && <p className="text-xs text-red-600 mt-1">{formErrors.observaciones}</p>}
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2">

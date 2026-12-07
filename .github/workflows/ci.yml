@@ -1,31 +1,24 @@
 name: CI
 
-# Integración continua: cada push y cada Pull Request hacia main compila y prueba
-# el backend (Spring Boot + MySQL) y el frontend (Next.js).
+# Integración continua: cada push y cada Pull Request hacia main
+#  1. Backend: compila, ejecuta las pruebas unitarias/integración/seguridad (H2) y publica la cobertura JaCoCo
+#  2. Frontend: instala, valida tipos y genera el build de producción
+#  3. Docker: construye las imágenes de despliegue (verifica que los Dockerfile funcionan)
+#  4. Seguridad (semanal o manual): análisis de dependencias con OWASP Dependency-Check
 on:
   push:
     branches: ['**']
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'   # lunes 06:00 UTC: escaneo de vulnerabilidades
+  workflow_dispatch:
 
 jobs:
   backend:
     name: Backend (Spring Boot)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    services:
-      # El test de arranque (FarmaciaApplicationTests) necesita la base de datos real
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: farmacia_db
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=10
     defaults:
       run:
         working-directory: backend
@@ -39,13 +32,23 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Compilar y ejecutar pruebas
+      - name: Compilar, probar y medir cobertura
         run: |
           chmod +x mvnw
           ./mvnw -B clean verify
 
+      - name: Publicar reportes de pruebas y cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-backend
+          path: |
+            backend/target/surefire-reports/
+            backend/target/site/jacoco/
+
   frontend:
     name: Frontend (Next.js)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -63,6 +66,9 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      - name: Verificar tipos (TypeScript)
+        run: npx tsc --noEmit
+
       # Informativo: el proyecto tiene errores de lint previos; no bloquea el pipeline
       - name: Lint (informativo)
         run: npm run lint
@@ -70,3 +76,44 @@ jobs:
 
       - name: Build de producción
         run: npm run build
+
+  docker:
+    name: Imágenes Docker
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir imagen del backend
+        run: docker build -t sgf-backend:${{ github.sha }} ./backend
+      - name: Construir imagen del frontend
+        run: docker build -t sgf-frontend:${{ github.sha }} ./frontend
+
+  seguridad:
+    name: Seguridad (OWASP Dependency-Check)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Análisis de dependencias vulnerables
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Psecurity -DskipTests verify
+      - name: Auditoría npm del frontend
+        working-directory: frontend
+        run: npm audit --audit-level=high --omit=dev
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reporte-dependency-check
+          path: backend/target/dependency-check-report.*
