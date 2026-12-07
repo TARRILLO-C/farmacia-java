@@ -46,7 +46,7 @@ docker run --rm -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://host
 
 | # | Severidad | Hallazgo (estado inicial) | OWASP | Corrección aplicada |
 |---|:---:|---|---|---|
-| S-01 | **Alta** | Token de apiperu.dev **escrito en `application.properties`** y subido al repositorio | A02 / A05 | Se lee de la variable `APIPERU_TOKEN` o de `backend/.env.properties` (ignorado por Git). **Pendiente del equipo: rotar el token en apiperu.dev**, porque sigue en el historial de Git. |
+| S-01 | **Alta** | Token de apiperu.dev **escrito en `application.properties`** y subido al repositorio | A02 / A05 | El token anterior se rotó. Por decisión del equipo, el token nuevo va como valor por defecto en `application.properties` y `docker-compose.yml` para que el sistema funcione al clonar; se puede reemplazar con la variable `APIPERU_TOKEN`. **Riesgo aceptado** (ver abajo). |
 | S-02 | **Alta** | Secreto JWT con valor por defecto en el código; en producción se usaba si no se configuraba | A02 | Perfil `prod` exige `JWT_SECRET` (sin valor por defecto: la app no arranca sin él) |
 | S-03 | **Alta** | Sin protección contra fuerza bruta en `/auth/login` | A07 | `LoginAttemptService`: bloqueo de 15 min tras 5 fallos por usuario o 20 por IP; respuesta 429 |
 | S-04 | Media | Los errores 500 devolvían `ex.getMessage()` (podía exponer SQL, rutas, clases) | A05 | Mensaje genérico + código de petición; el detalle solo va al log |
@@ -61,6 +61,8 @@ docker run --rm -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://host
 | S-13 | Info | Cualquier rol con acceso a ventas podía (en teoría) anular | A01 | Anulación restringida a ADMIN (BPMN Proceso 05) |
 
 ### Riesgos aceptados / recomendaciones futuras
+
+- **Token de apiperu.dev en el repositorio (público).** Decisión del equipo para no tener que repartir el token. Cualquiera que vea el repositorio puede usarlo y consumir la cuota. Mitigación: el token solo da acceso a consultas de DNI/RUC (no a datos de la farmacia); si se agota o se abusa de él, se rota en apiperu.dev y se cambia en `application.properties`. Recomendado: volver el repositorio privado.
 
 - El JWT se guarda en `localStorage` (riesgo ante XSS). Mitigado con validación de entrada y React (escapa por defecto); a futuro: cookie `HttpOnly` + `SameSite`.
 - El bloqueo de login es en memoria (una instancia). Con varias réplicas se movería a Redis.
